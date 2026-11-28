@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mains Desk</title>
+<title>Topper IAS Evaluation</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Kannada:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{
   --bg:#f6f7f9;--surface:#fff;--surface2:#f0f2f5;--border:#dfe3e8;--text:#17202a;--muted:#5f6b7a;
-  --accent:#4f46e5;--accent-soft:#eef0ff;--ok:#15803d;--ok-soft:#e7f6ec;--warn:#b45309;--warn-soft:#fdf3e2;
+  --accent:#1155cc;--accent-soft:#e8f0fd;--ok:#15803d;--ok-soft:#e7f6ec;--warn:#b45309;--warn-soft:#fdf3e2;
   --bad:#b91c1c;--bad-soft:#fdeaea;--ai:#7c3aed;--ai-soft:#f3edff;
   --font:Inter,"Noto Sans Kannada","Nirmala UI",system-ui,sans-serif;
 }
@@ -35,11 +35,17 @@ button.sm{padding:3px 9px;font-size:12.5px}
 input,textarea,select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 8px}
 textarea{width:100%;resize:vertical;min-height:58px}
 a{color:var(--accent)}
-header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}
-header .brand{font-weight:700}
-header .crumbs{color:var(--muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-header .crumbs a{color:var(--muted);text-decoration:none}
-header .crumbs a:hover{color:var(--accent)}
+header{display:flex;align-items:center;gap:12px;padding:6px 16px;background:#123a5e;color:#fff;position:sticky;top:0;z-index:5;min-height:49px}
+header .logo{width:36px;height:36px;border-radius:50%;background:#fff;object-fit:contain}
+header .brand{font-weight:700;line-height:1.1}
+header .brand small{display:block;font-weight:500;font-size:11.5px;color:#c9d6e6}
+header .crumbs{color:#c9d6e6;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:10px;border-left:1px solid rgba(255,255,255,.25)}
+header .crumbs a{color:#c9d6e6;text-decoration:none}
+header .crumbs a:hover{color:#fff}
+header #who{color:#fff}
+header .site{color:#9cc3ff;font-size:12px;text-decoration:none}
+.siteFoot{text-align:center;color:var(--muted);font-size:12px;padding:18px 0 8px}
+.approveBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
 .wrap{max-width:1000px;margin:0 auto;padding:16px}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:12px}
 .list .row{display:flex;align-items:center;gap:12px;padding:12px 14px;border-top:1px solid var(--border);cursor:pointer}
@@ -107,9 +113,11 @@ h2{font-size:15px;margin:18px 0 8px}
 </head>
 <body>
 <header>
-  <span class="brand">Mains Desk</span>
+  <img class="logo" id="logo" alt="Topper IAS">
+  <span class="brand">Topper IAS<small>Mains answer evaluation</small></span>
   <span class="crumbs" id="crumbs"></span>
   <span class="sub" id="who"></span>
+  <a class="site" href="https://www.topperias.com" target="_blank" rel="noopener">www.TopperIAS.com</a>
 </header>
 <main id="app"><div class="empty">Loading…</div></main>
 
@@ -119,7 +127,8 @@ h2{font-size:15px;margin:18px 0 8px}
 (function(){const q=new URLSearchParams(location.search);const t=q.get('t');
   try{if(t)sessionStorage.setItem('deskT',t);}catch(_){}
   window.TOKEN=t||(function(){try{return sessionStorage.getItem('deskT')}catch(_){return null}})()||'';
-  if(t)history.replaceState(null,'','/'+location.hash);})();
+  if(t)history.replaceState(null,'','/'+location.hash);
+  document.getElementById('logo').src='/api/asset?name=logo.png&t='+encodeURIComponent(window.TOKEN);})();
 
 const $=s=>document.querySelector(s);
 function el(tag,attrs,...kids){const e=document.createElement(tag);
@@ -162,7 +171,8 @@ async function route(){
   return viewHome();
 }
 const H=(...a)=>'#/'+a.map(encodeURIComponent).join('/');
-function page(...kids){const a=$('#app');a.textContent='';a.append(el('div',{class:'wrap'},...kids));}
+function page(...kids){const a=$('#app');a.textContent='';a.append(el('div',{class:'wrap'},...kids,
+  el('div',{class:'siteFoot'},'Topper IAS · Mahendra Towers, near Vijayanagar Metro, Bengaluru 560040 · +91 63632 19044')));}
 function loading(){page(el('div',{class:'empty'},el('span',{class:'spin'}),' Loading…'));}
 function fail(e){page(el('div',{class:'err'},e.message));}
 
@@ -310,11 +320,15 @@ const Copy={
       el('input',{type:'number',step:'0.5',min:0,max:task.maxMarks,value:d.total??'',style:'width:110px',
         oninput:e=>{d.total=e.target.value===''?null:+e.target.value;this.changed(false)},onchange:()=>this.paintSide()}),
       probs.length?el('div',{class:'err',style:'font-size:12.5px'},probs.join('\n')):null,
-      el('div',{class:'qacts',style:'margin-top:12px'},
-        el('button',{onclick:()=>this.save(false)},'Save marks'),
-        el('button',{class:'primary',onclick:()=>this.save(true)},'Save & return to student'),
-        el('span',{class:'grow'}),
-        el('button',{class:'ghost sm',onclick:()=>this.release()},'Give copy back')),
+      (()=>{const pend=d.questions.filter(q=>q.status!=='approved'&&q.status!=='unattempted').length, n=d.questions.length;
+        return el('div',{class:'approveBar'},
+          el('button',{onclick:()=>this.preview()},'📄 Preview report (PDF)'),
+          el('button',{onclick:()=>this.save(false)},'Save marks'),
+          el('span',{class:'grow'}),
+          el('button',{class:'ghost sm',onclick:()=>this.release()},'Give copy back'),
+          el('div',{style:'flex-basis:100%;display:flex;align-items:center;gap:8px'},
+            el('button',{class:'ok',disabled:pend>0,title:pend?'Approve every question first':'',onclick:()=>this.send()},'✓ Approve & send to student'),
+            el('span',{class:'sub'},pend?(n-pend)+' of '+n+' questions approved — approve all to send':'All '+n+' approved — check the report, then send')));})(),
       this.savedEl=el('div',{class:'saved',style:'margin-top:6px'},this.dirty?'Saving…':'Draft saved on this PC')));
     sp.scrollTop=scroll;
   },
@@ -386,18 +400,34 @@ const Copy={
       if(j.labels)this.jobLabels=j.labels;
       if(j.state==='done'||j.state==='error'||j.state==='unknown'){
         clearInterval(tm);timers=timers.filter(x=>x!==tm);this.job=null;
-        if(j.state==='done'){await this.reload();toast((j.changed&&j.changed.length?'Claude drafted '+j.changed.join(', '):'Claude finished — nothing changed')+'. Check and approve.',4500);}
+        if(j.state==='done'){await this.reload();
+          toast((j.changed&&j.changed.length?'Claude drafted '+j.changed.join(', '):'Claude finished — nothing changed')+(j.report?'. Draft report PDF updated — use Preview report.':'. Check and approve.'),5000);}
         else{this.paintSide();if(j.state==='error')this.showBanner('Claude: '+(j.error||'failed')+(j.log?'\n'+j.log.slice(-400):''),false);}
       }},3000);
     timers.push(tm);},
   // ── server actions
-  async save(ret){
+  async preview(){
+    // open the tab inside the click (browsers block pop-ups opened after an await)
+    const w=window.open('about:blank','_blank');
+    if(w)w.document.write('<p style="font:16px sans-serif;padding:20px">Building the Topper IAS report…</p>');
     await this.flush();
-    if(ret&&!await confirmBox('Return to the student?',(this.draft.studentName||'The student')+' will see the marks and notes now and get a notification. This cannot be taken back without re-evaluating.','Return now',true))return;
-    try{const r=await api('/api/save',{course:this.c,task:this.t,student:this.s,return:ret});
-      toast(ret?'Returned ✓ ('+fmt(r.total)+' / '+fmt(r.maxMarks)+')':'Saved ✓ ('+fmt(r.total)+' / '+fmt(r.maxMarks)+') — still with you',3500);
-      if(ret)location.hash=H('c',this.c,'t',this.t);
+    try{await api('/api/report',{course:this.c,task:this.t,student:this.s});
+      const url='/api/reportpdf?'+qs({course:this.c,task:this.t,student:this.s,t:TOKEN,v:Date.now()});
+      if(w)w.location.href=url;else location.href=url;}
+    catch(e){if(w)w.close();toast(e.message,5000)}},
+  async save(){
+    await this.flush();
+    try{const r=await api('/api/save',{course:this.c,task:this.t,student:this.s,return:false});
+      toast('Saved ✓ ('+fmt(r.total)+' / '+fmt(r.maxMarks)+') — still with you, not sent',3500);
     }catch(e){toast(e.message+(e.data&&e.data.problems?'\n'+e.data.problems.join('\n'):''),7000)}},
+  async send(){
+    await this.flush();
+    const name=this.draft.studentName||'The student';
+    if(!await confirmBox('Send to '+name+'?',name+' will get the evaluation report PDF (Topper IAS), the marks and your notes, with a notification. Make sure you checked the report.','Approve & send',true))return;
+    try{const r=await api('/api/send',{course:this.c,task:this.t,student:this.s});
+      toast('Sent ✓ '+name+' — '+fmt(r.total)+' / '+fmt(r.maxMarks),4000);
+      location.hash=H('c',this.c,'t',this.t);
+    }catch(e){toast(e.message,7000)}},
   async release(){
     if(!await confirmBox('Give this copy back?','Another evaluator can take it. Your draft stays on this PC.','Give back'))return;
     try{await api('/api/release',{course:this.c,task:this.t,student:this.s});toast('Given back');location.hash=H('c',this.c,'t',this.t);}

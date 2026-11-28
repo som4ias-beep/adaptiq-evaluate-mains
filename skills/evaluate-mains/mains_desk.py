@@ -27,7 +27,8 @@ Local data (answer copies are private): ~/AdaptIQ_Desk/
 Commands (run with -h for details):
   login --email E      whoami      courses      tasks C      queue C T [--all]
   fetch C T S          batch C T --count N      check C T S
-  save C T S [--return]    release C T S    release-unfinished
+  save C T S [--return]    report C T S     send C T S
+  release C T S    release-unfinished
   upload-evaluated C T S FILE.pdf   drafts   clean [--returned]
   pref [mode whole|byq|sameq]       install   ui   selftest
 
@@ -846,13 +847,73 @@ def cmd_check(a) -> None:
     print("\nOK — ready to save." if not problems else "\nPROBLEMS:\n- " + "\n- ".join(problems))
 
 
+def not_approved(draft: dict) -> list[str]:
+    """Questions the teacher has not approved yet (unattempted counts as decided)."""
+    return [q["label"] for q in draft.get("questions") or []
+            if q.get("status") not in ("approved", "unattempted")]
+
+
+def build_report(c: str, t: str, s: str, final: bool) -> tuple[Path, list[str]]:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import desk_report
+    info, draft, _ = _load(c, t, s)
+    problems, _p = validate_draft(draft, info, require_all=False)
+    me = _me() if final else {"name": ""}
+    return desk_report.build(_task_dir(c, t) / s, info, draft, final=final, evaluator=me.get("name") or ""), problems
+
+
+def send_copy(c: str, t: str, s: str) -> dict:
+    """The ONLY way a copy goes back to the student: every question approved →
+    final report PDF → uploaded as the evaluated copy → marks saved + returned."""
+    info, draft, dp = _load(c, t, s)
+    pending = not_approved(draft)
+    if pending:
+        raise DeskError("Not sent — the teacher has not approved: " + ", ".join(pending)
+                        + ". Approve each question (or mark it not attempted) first.")
+    problems, p = validate_draft(draft, info, require_all=True)
+    if problems:
+        raise DeskError("Not sent:\n- " + "\n- ".join(problems))
+    pdf, _ = build_report(c, t, s, final=True)
+    data = pdf.read_bytes()
+    tok, _uid = _id_token()
+    q = urllib.parse.urlencode({"courseId": c, "taskId": t, "what": "evaluated", "student": s,
+                                "filename": pdf.name[:120]})
+    code, raw, _ = _http("POST", f"{WORKER_URL}/mains/upload?{q}", body=data,
+                         headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/pdf"}, timeout=300)
+    if code != 200:
+        raise DeskError("Report PDF not uploaded: " + _err_text(raw, code))
+    p.pop("_sum")
+    p["return"] = True
+    _worker_json("/mains/evaluate", p)
+    draft["state"] = "returned"
+    draft["savedAt"] = time.strftime("%Y-%m-%d %H:%M")
+    draft["reportPdf"] = str(pdf)
+    _write_json(dp, draft)
+    return {"ok": True, "student": draft.get("studentName"), "total": p["total"], "maxMarks": info["maxMarks"],
+            "returned": True, "reportPdf": str(pdf),
+            "message": "Sent — the student gets the evaluation PDF, marks and notes, and a notification."}
+
+
+def cmd_report(a) -> None:
+    pdf, problems = build_report(a.course, a.task, a.student, final=False)
+    _, draft, _ = _load(a.course, a.task, a.student)
+    out({"ok": True, "draftPdf": str(pdf), "notApprovedYet": not_approved(draft), "problems": problems,
+         "message": "DRAFT report ready for the teacher to check. Nothing has been sent."})
+
+
+def cmd_send(a) -> None:
+    out(send_copy(a.course, a.task, a.student))
+
+
 def cmd_save(a) -> None:
+    if a.return_:  # returning always goes through the approval + report PDF path
+        return out(send_copy(a.course, a.task, a.student))
     info, draft, dp = _load(a.course, a.task, a.student)
     problems, p = validate_draft(draft, info, require_all=True)
     if problems:
         raise DeskError("Not saved:\n- " + "\n- ".join(problems))
     p.pop("_sum")
-    p["return"] = bool(a.return_)
+    p["return"] = False
     _worker_json("/mains/evaluate", p)
     draft["state"] = "returned" if a.return_ else "saved"
     draft["savedAt"] = time.strftime("%Y-%m-%d %H:%M")
@@ -1003,6 +1064,8 @@ def cmd_selftest(a) -> None:
     over = json.loads(json.dumps(good))
     over["total"] = 31
     assert any("more than the paper total" in x for x in validate_draft(over, info)[0])
+    assert not_approved({"questions": [{"label": "Q1", "status": "approved"}, {"label": "Q2", "status": "drafted"},
+                                       {"label": "Q3", "status": "unattempted"}]}) == ["Q2"]
     print("selftest OK")
 
 
@@ -1035,6 +1098,10 @@ def main(argv=None) -> int:
     p = add("save", cmd_save, "course", "task", "student", help="send marks + feedback")
     p.add_argument("--return", dest="return_", action="store_true",
                    help="also return the copy to the student (only after the teacher says so)")
+    add("report", cmd_report, "course", "task", "student",
+        help="DRAFT evaluation report PDF for the teacher to check (sends nothing)")
+    add("send", cmd_send, "course", "task", "student",
+        help="every question approved → final report PDF → evaluated copy → return (teacher said so)")
     add("release", cmd_release, "course", "task", "student", help="give a claimed copy back")
     add("release-unfinished", cmd_release_unfinished, help="give back every copy claimed here and not saved")
     add("upload-evaluated", cmd_upload_evaluated, "course", "task", "student", "file",

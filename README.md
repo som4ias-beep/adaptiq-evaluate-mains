@@ -65,6 +65,17 @@ Type `/evaluate-mains ui` (or say *"open the marking screen"*). A page opens in 
 
 Keep the terminal window open while you use the page; close it (Ctrl+C) when you finish.
 
+## Evaluation report PDF (new in 1.3)
+
+After Claude drafts a copy, a **DRAFT report PDF** (Topper IAS branding) is made for the teacher:
+every question exactly as printed (English + ಕನ್ನಡ), the marks, feedback points, notes and the
+overall remark, with a "DRAFT — awaiting teacher approval" stamp. Open it with
+**📄 Preview report** on the marking screen (or Claude gives you the file in chat).
+
+**Nothing goes to the student until you approve.** Approve every question, check the report, then
+press **✓ Approve & send to student** (or say *"send"* in chat). The student then receives the final
+report as their evaluated copy, with the marks, notes and a notification.
+
 ## Updates
 
 Updates arrive automatically. To get one at once, type `/plugin marketplace update adaptiq`.

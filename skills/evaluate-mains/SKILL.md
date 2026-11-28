@@ -17,9 +17,15 @@ table; errors start with `ERROR:` — show them to the teacher in plain words.
 
 ## Hard rules
 
-1. **Never** run `save … --return` unless the teacher, in this conversation, clearly
-   said to return that student's copy (e.g. "return", "send it", "ok return").
-   "Looks good" alone means `save` without `--return` — then ask "Return it to the student now?"
+1. **Nothing reaches a student without the teacher's approval.** Set a question's
+   `status` to `approved` only when the teacher approved THAT question in this
+   conversation. When every question is drafted, run `report <course> <task> <student>`
+   and give the teacher the DRAFT PDF path to check (Topper IAS report: questions,
+   marks, points, notes, remark, "DRAFT" stamp). Run `send …` only when the teacher
+   clearly says to send / return that student's copy ("send", "return", "ok send").
+   `send` refuses while any question is not approved; it makes the final PDF, uploads
+   it as the evaluated copy and returns the copy. "Looks good" alone means approve +
+   `save` (no return) — then ask "Send it to the student now?"
 2. Never mark a copy that is locked by another teacher. Never try to get around an
    `ERROR` from the server.
 3. If a page or a passage cannot be read, **say so** ("Q4, page 7: lines 3–6 unreadable")
@@ -153,7 +159,7 @@ questions are still `todo`) and show the teacher its table. Fix any PROBLEMS it 
 ### 1. Whole copy
 fetch → read all pages → draft every question + remark → `check` → show the table.
 Teacher says "ok" or gives changes ("Q3 = 6", "add a note about Article 243 in Q2").
-Apply, `check` again → `save` (with `--return` only when told) → next student.
+Apply, mark approved questions, `check` → `report` (teacher checks the PDF) → `send` only when told → next student.
 
 ### 2. Question by question
 fetch → read the question paper → for Q1: read only its pages, draft it, show
@@ -174,7 +180,9 @@ did not finish go back to the queue (drafts stay on this PC).
 
 ## Finishing
 
-- After saving: "Saved ✓ (total X / Y). Return now, or keep it for a final look in the app?"
+- When all questions are approved: run `report`, say "Report ready: <DRAFT pdf path> — check
+  it; say **send** when you are happy." Then `send` only on that word.
+- After saving without sending: "Saved ✓ (total X / Y). Send it now, or keep it for a final look?"
 - `release <course> <task> <student>` if the teacher wants to stop a copy and let
   another evaluator take it.
 - Optional: if the teacher marked a PDF themselves, `upload-evaluated … file.pdf`.

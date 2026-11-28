@@ -208,6 +208,11 @@ def _run_ai(job_id: str, c: str, t: str, s: str, labels: list[str], whole: bool)
                             else "Claude stopped with an error (see details).")
             return
         job["changed"] = _merge_ai(c, t, s, labels, whole)
+        try:  # the teacher checks Claude's work in the DRAFT report PDF
+            md.build_report(c, t, s, final=False)
+            job["report"] = True
+        except Exception as e:  # noqa: BLE001
+            job["reportError"] = str(e)
         job["state"] = "done"
     except subprocess.TimeoutExpired:
         job.update(state="error", error="Claude took longer than 30 minutes and was stopped.")
@@ -332,6 +337,19 @@ class H(BaseHTTPRequestHandler):
                     (s,) = _ids(q, "student")
                     return self._file(td / s / "answer.pdf", "application/pdf")
                 return self._json({"error": "Bad file"}, 400)
+            if u.path == "/api/asset":
+                name = q.get("name", "")
+                if name not in ("logo.png",):
+                    return self._json({"error": "Not found"}, 404)
+                return self._file(HERE / "assets" / name, "image/png")
+            if u.path == "/api/reportpdf":
+                c, t, s = _ids(q, "course", "task", "student")
+                sd = _student_dir(c, t, s)
+                kind = "_evaluation.pdf" if q.get("final") == "1" else "_evaluation_DRAFT.pdf"
+                hits = sorted(sd.glob("*" + kind), key=lambda f: f.stat().st_mtime, reverse=True)
+                if not hits:
+                    return self._json({"error": "No report yet — press Preview report."}, 404)
+                return self._file(hits[0], "application/pdf")
             if u.path == "/api/job":
                 job = _jobs.get(q.get("id", ""))
                 return self._json(job or {"state": "unknown"})
@@ -378,6 +396,14 @@ class H(BaseHTTPRequestHandler):
                 probs, p = md.validate_draft(new, info, require_all=False)
                 return self._json({"ok": True, "mtime": dp.stat().st_mtime, "problems": probs,
                                    "total": p["total"], "sum": p["_sum"]})
+            if u.path == "/api/report":
+                c, t, s = _ids(b, "course", "task", "student")
+                pdf, probs = md.build_report(c, t, s, final=False)
+                _, draft, _ = md._load(c, t, s)
+                return self._json({"ok": True, "problems": probs, "notApproved": md.not_approved(draft)})
+            if u.path == "/api/send" or (u.path == "/api/save" and b.get("return")):
+                c, t, s = _ids(b, "course", "task", "student")
+                return self._json(md.send_copy(c, t, s))
             if u.path == "/api/save":
                 c, t, s = _ids(b, "course", "task", "student")
                 info, draft, dp = md._load(c, t, s)
