@@ -21,7 +21,7 @@ say "return".
    ```
 4. **Install this plugin**: open Claude Code and type these two lines:
    ```
-   /plugin marketplace add chaitrasoftwaredevelopment-boop/adaptiq-evaluate-mains
+   /plugin marketplace add som4ias-beep/adaptiq-evaluate-mains
    /plugin install evaluate-mains@adaptiq
    ```
    Restart Claude Code after installing.
