@@ -870,6 +870,8 @@ def send_copy(c: str, t: str, s: str) -> dict:
     if pending:
         raise DeskError("Not sent — the teacher has not approved: " + ", ".join(pending)
                         + ". Approve each question (or mark it not attempted) first.")
+    if not str(draft.get("remark") or "").strip():
+        raise DeskError("Not sent — write the overall remark for the student first.")
     problems, p = validate_draft(draft, info, require_all=True)
     if problems:
         raise DeskError("Not sent:\n- " + "\n- ".join(problems))

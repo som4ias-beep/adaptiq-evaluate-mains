@@ -315,7 +315,8 @@ const Copy={
       el('div',{style:'display:flex;align-items:baseline;gap:8px'},el('span',{class:'tot'},fmt(tot)+' / '+fmt(task.maxMarks)),
         el('span',{class:'sub'},d.total!=null&&d.total!==this.sum()?'(questions add up to '+fmt(this.sum())+')':'total')),
       el('label',{class:'sub',style:'display:block;margin:10px 0 4px'},'Overall remark for the student'),
-      el('textarea',{rows:3,oninput:e=>{d.remark=e.target.value;this.changed(false)}},d.remark||''),
+      el('textarea',{rows:3,placeholder:'2–4 sentences: main strength + what would raise the score most (needed before sending)',
+        oninput:e=>{d.remark=e.target.value;this.changed(false)},onchange:()=>this.paintSide()},d.remark||''),
       el('label',{class:'sub',style:'display:block;margin:8px 0 4px'},'Different total (leave empty to use the sum)'),
       el('input',{type:'number',step:'0.5',min:0,max:task.maxMarks,value:d.total??'',style:'width:110px',
         oninput:e=>{d.total=e.target.value===''?null:+e.target.value;this.changed(false)},onchange:()=>this.paintSide()}),
@@ -327,8 +328,9 @@ const Copy={
           el('span',{class:'grow'}),
           el('button',{class:'ghost sm',onclick:()=>this.release()},'Give copy back'),
           el('div',{style:'flex-basis:100%;display:flex;align-items:center;gap:8px'},
-            el('button',{class:'ok',disabled:pend>0,title:pend?'Approve every question first':'',onclick:()=>this.send()},'✓ Approve & send to student'),
-            el('span',{class:'sub'},pend?(n-pend)+' of '+n+' questions approved — approve all to send':'All '+n+' approved — check the report, then send')));})(),
+            el('button',{class:'ok',disabled:pend>0||!(d.remark||'').trim(),title:pend?'Approve every question first':(!(d.remark||'').trim()?'Write the overall remark first':''),onclick:()=>this.send()},'✓ Approve & send to student'),
+            el('span',{class:'sub'},pend?(n-pend)+' of '+n+' questions approved — approve all to send'
+              :!(d.remark||'').trim()?'All approved — write the overall remark to send':'All '+n+' approved — check the report, then send')));})(),
       this.savedEl=el('div',{class:'saved',style:'margin-top:6px'},this.dirty?'Saving…':'Draft saved on this PC')));
     sp.scrollTop=scroll;
   },

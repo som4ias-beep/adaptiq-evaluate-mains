@@ -4,12 +4,15 @@ desk_report.py — the evaluation report PDF (Topper IAS branding).
     python mains_desk.py report C T S            # DRAFT, for the teacher to check
     python mains_desk.py send   C T S            # final PDF → evaluated copy → return (teacher said so)
 
-One PDF per copy: header with the Topper IAS logo, summary table (question,
-max, marks, total), then for every question the question exactly as printed
-(cropped from the question paper — English + ಕನ್ನಡ, no retyping), the answer's
-pages, marks, feedback points and note, and the overall remark. The DRAFT has a
-"DRAFT — awaiting teacher approval" stamp on every page; the final one carries
-"Evaluated by <name>, <date>" and is what the student receives.
+One PDF per copy, in the Topper IAS colours:
+  • a score card (total, percentage, band) and a colour-coded marks table
+  • for every question: a coloured band with the marks badge, the question exactly
+    as printed (cropped from the question paper — English + ಕನ್ನಡ), the student's
+    OWN answer pages (scanned images, two per row), then the review — points to
+    improve as coloured tags and the evaluator's note
+  • the overall remark
+The DRAFT has a "DRAFT — awaiting teacher approval" stamp on every page; the
+final one carries "Evaluated by <name>, <date>" and is what the student receives.
 """
 
 from __future__ import annotations
@@ -25,8 +28,17 @@ SITE = "www.TopperIAS.com"
 BRAND = "Topper IAS"
 ADDRESS = "Mahendra Towers, near Vijayanagar Metro, Bengaluru 560040"
 PHONE = "Mob: +91 63632 19044"
-BLUE = "#1155cc"
+
+# Topper IAS palette (logo: navy ring, saffron / green / blue pen)
 NAVY = "#123a5e"
+BLUE = "#1155cc"
+SAFFRON = "#e8771e"
+GREEN = "#1e8c3a"
+RED = "#c0392b"
+AMBER = "#d68910"
+SOFT_BLUE = "#eaf1fb"
+SOFT_SAFFRON = "#fdf0e4"
+SOFT_GREEN = "#e8f6ec"
 
 _MARKS_RE = re.compile(r"\(\s*\d+(\.\d+)?\s*marks?\s*\)", re.I)
 _KN_RE = re.compile(r"[ಀ-೿]")
@@ -48,7 +60,21 @@ def _kn(s: str) -> str:
     return f"<span class='kn'>{e}</span>" if _KN_RE.search(s or "") else e
 
 
-# ── question crops from the question paper ───────────────────────────────────
+def _band(mark, mx) -> tuple[str, str, str]:
+    """(colour, soft colour, label) by the share of marks — Mains scale."""
+    if not isinstance(mark, (int, float)) or not mx:
+        return "#6b7280", "#f1f3f5", "Not marked"
+    r = mark / mx
+    if r >= 0.55:
+        return GREEN, SOFT_GREEN, "Very good"
+    if r >= 0.45:
+        return BLUE, SOFT_BLUE, "Good"
+    if r >= 0.30:
+        return AMBER, SOFT_SAFFRON, "Average"
+    return RED, "#fbeaea", "Needs work"
+
+
+# ── images: question crops + the student's answer pages ──────────────────────
 
 def question_crops(qp: Path, labels: list[str], out_dir: Path) -> dict[str, tuple]:
     """PNG of each question exactly as printed (number line → '(… marks)' line)."""
@@ -84,89 +110,167 @@ def question_crops(qp: Path, labels: list[str], out_dir: Path) -> dict[str, tupl
     return crops
 
 
-# ── HTML body ────────────────────────────────────────────────────────────────
+def answer_images(sd: Path, pages: list[int], out_dir: Path) -> dict[int, tuple]:
+    """Smaller JPEG of each answer page used in the report (keeps the PDF light)."""
+    import fitz
+    res: dict[int, tuple] = {}
+    for n in sorted(set(pages)):
+        src = sd / "pages" / f"p{n:03d}.jpg"
+        if not src.exists():
+            continue
+        dst = out_dir / f"a{n:03d}.jpg"
+        if not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime:
+            pix = fitz.Pixmap(str(src))
+            if max(pix.width, pix.height) > 1100:
+                pix.shrink(1)  # 1600 px → 800 px long edge: readable at half-page width
+            if pix.alpha:
+                pix = fitz.Pixmap(pix, 0)
+            pix.save(str(dst), jpg_quality=72)
+        p = fitz.Pixmap(str(dst))
+        res[n] = (dst.name, p.width, p.height)
+    return res
+
+
+# ── HTML ─────────────────────────────────────────────────────────────────────
 
 CSS = """
 @font-face { font-family: kn; src: url(BalooTamma2.ttf); }
 * { font-family: sans-serif; }
-body { font-size: 10.5pt; color: #111; }
+body { font-size: 10.5pt; color: #1b1f24; }
 .kn { font-family: kn; }
-h1 { font-size: 17pt; margin: 0; color: %(navy)s; }
-.brand { font-size: 11pt; color: %(blue)s; margin: 0; }
-.meta { font-size: 10pt; margin: 2pt 0 0; color: #333; }
-.late { color: #b45309; font-weight: bold; }
-table.sum { border-collapse: collapse; width: 100%%; margin: 8pt 0 4pt; }
-table.sum th, table.sum td { border: 0.6pt solid #888; padding: 3pt 5pt; text-align: center; font-size: 10pt; }
-table.sum th { background-color: #e8eef6; }
-table.sum td.l { text-align: left; }
-.tot { font-size: 14pt; font-weight: bold; color: %(navy)s; margin: 4pt 0 10pt; }
-.q { margin: 12pt 0 0; }
-.qh { background-color: %(navy)s; color: #fff; font-weight: bold; padding: 3pt 6pt; font-size: 11pt; }
-.qimg { width: 100%%; margin: 4pt 0; }
-.row { margin: 3pt 0; }
-.lab { color: #555; font-weight: bold; }
-.pts { margin: 3pt 0; }
-.pt { color: %(blue)s; }
-.note { margin: 3pt 0 0; line-height: 1.45; }
-.remark { border: 0.8pt solid %(navy)s; padding: 6pt 8pt; margin: 14pt 0 0; line-height: 1.45; }
-.sig { margin: 12pt 0 0; font-size: 10pt; color: #333; }
-""" % {"navy": NAVY, "blue": BLUE}
+.brandname { font-size: 20pt; font-weight: bold; color: %(navy)s; margin: 0; }
+.site { font-size: 10.5pt; color: %(blue)s; font-weight: bold; margin: 0; }
+.addr { font-size: 8.5pt; color: #4b5563; text-align: right; }
+.title { background-color: %(navy)s; color: #ffffff; font-size: 13pt; font-weight: bold; padding: 6pt 9pt; margin: 8pt 0 0; }
+.titlebar2 { background-color: %(saffron)s; height: 3pt; margin: 0; }
+.who { font-size: 10.5pt; margin: 6pt 0 0; }
+.who b { color: %(navy)s; }
+.late { color: #ffffff; background-color: %(red)s; font-weight: bold; padding: 1pt 5pt; }
+.score { margin: 8pt 0 6pt; }
+.score td { vertical-align: middle; }
+.big { font-size: 30pt; font-weight: bold; }
+.pct { font-size: 12pt; font-weight: bold; }
+table.sum { border-collapse: collapse; width: 100%%; margin: 4pt 0; }
+table.sum th { background-color: %(navy)s; color: #ffffff; padding: 4pt 5pt; font-size: 9.5pt; border: 0.6pt solid %(navy)s; }
+table.sum td { border: 0.6pt solid #c9d3df; padding: 3pt 5pt; text-align: center; font-size: 9.5pt; }
+table.sum td.l { text-align: left; color: #374151; }
+table.sum tr.tot td { background-color: %(soft_blue)s; font-weight: bold; color: %(navy)s; font-size: 10.5pt; }
+.legend { font-size: 8.5pt; color: #4b5563; margin: 2pt 0 0; }
+.qband { padding: 5pt 9pt; color: #ffffff; font-weight: bold; font-size: 12.5pt; }
+.qbadge { background-color: #ffffff; padding: 1pt 8pt; font-size: 12.5pt; font-weight: bold; }
+.sec { font-size: 10pt; font-weight: bold; color: %(navy)s; margin: 6pt 0 2pt; padding: 2pt 0 2pt 6pt; border-left: 3pt solid %(saffron)s; }
+.pageimg { border: 0.8pt solid #9aa5b1; }
+.cap { font-size: 8.5pt; color: #4b5563; text-align: center; font-weight: bold; }
+.review { background-color: %(soft_blue)s; border-left: 4pt solid %(blue)s; padding: 6pt 9pt; margin: 4pt 0 0; }
+.tag { background-color: %(saffron)s; color: #ffffff; font-weight: bold; font-size: 9pt; padding: 1pt 5pt; }
+.tagrow { margin: 0 0 5pt; line-height: 1.9; }
+.note { line-height: 1.5; margin: 0; }
+.notehead { font-weight: bold; color: %(blue)s; }
+.remark { background-color: %(soft_saffron)s; border: 1.2pt solid %(saffron)s; padding: 8pt 10pt; margin: 4pt 0 0; line-height: 1.55; }
+.remarkhead { background-color: %(saffron)s; color: #ffffff; font-weight: bold; font-size: 12pt; padding: 4pt 9pt; margin: 10pt 0 0; }
+.sig { margin: 10pt 0 0; font-size: 10pt; color: %(navy)s; font-weight: bold; }
+.draftnote { margin: 10pt 0 0; font-size: 10pt; color: %(red)s; font-weight: bold; }
+""" % {"navy": NAVY, "blue": BLUE, "saffron": SAFFRON, "red": RED, "soft_blue": SOFT_BLUE,
+       "soft_saffron": SOFT_SAFFRON}
 
 
-def _blocks(info: dict, draft: dict, crops: dict[str, tuple], final: bool, evaluator: str) -> list[str]:
-    """HTML blocks: header + summary, one per question, remark + signature."""
+def _blocks(info: dict, draft: dict, crops: dict, answers: dict, final: bool, evaluator: str) -> list[str]:
+    """HTML blocks, each placed whole on a page: header + score card, then per
+    question (band + question + review) and its answer-page rows, then the remark."""
     qs = draft.get("questions") or []
     total = draft.get("total")
     summed = sum(q["mark"] for q in qs if isinstance(q.get("mark"), (int, float)))
     if total is None:
         total = summed
-    late = " · <span class='late'>LATE SUBMISSION</span>" if draft.get("late") else ""
+    mx = info.get("maxMarks") or 0
+    col, soft, label = _band(total, mx)
+    pct = f"{round(100 * total / mx)}%" if mx and isinstance(total, (int, float)) else ""
+
     h = [
         "<table style='width:100%'><tr>"
-        "<td style='width:62pt'><img src='logo.png' width='56'/></td>"
-        f"<td><h1>{BRAND}</h1><p class='brand'>{SITE}</p></td>"
-        f"<td style='text-align:right;font-size:9pt;color:#444'>{_esc(ADDRESS)}<br/>{PHONE}</td>"
+        "<td style='width:64pt'><img src='logo.png' width='58'/></td>"
+        f"<td><p class='brandname'>{BRAND}</p><p class='site'>{SITE}</p></td>"
+        f"<td class='addr'>{_esc(ADDRESS)}<br/>{PHONE}</td></tr></table>",
+        f"<p class='title'>ANSWER EVALUATION REPORT &nbsp;·&nbsp; {_esc(info.get('title'))}</p>",
+        "<p class='titlebar2'>&nbsp;</p>",
+        f"<p class='who'><b>Student:</b> {_kn(draft.get('studentName') or draft.get('student'))}"
+        f" &nbsp;&nbsp; <b>Course:</b> {_esc(info.get('courseTitle') or info.get('courseId'))}"
+        + (" &nbsp; <span class='late'>LATE SUBMISSION</span>" if draft.get("late") else "") + "</p>",
+        f"<table class='score' style='width:100%;background-color:{soft};border:1.2pt solid {col}'><tr>"
+        f"<td style='width:150pt;padding:6pt 10pt'><span class='big' style='color:{col}'>{_fmt(total)}</span>"
+        f"<span style='font-size:14pt;color:#4b5563;font-weight:bold'> / {_fmt(mx)}</span></td>"
+        f"<td style='padding:6pt'><span class='pct' style='color:{col}'>{pct} &nbsp;·&nbsp; {label}</span><br/>"
+        "<span style='font-size:9pt;color:#4b5563'>Mains scale: 30–45% typical · 45–55% good · 55%+ very good</span></td>"
         "</tr></table>",
-        f"<p style='font-size:13pt;font-weight:bold;margin:8pt 0 0'>Answer evaluation · {_esc(info.get('title'))}</p>",
-        f"<p class='meta'><b>Student:</b> {_kn(draft.get('studentName') or draft.get('student'))}{late}</p>",
-        f"<p class='meta'><b>Course:</b> {_esc(info.get('courseTitle') or info.get('courseId'))}</p>",
-        "<table class='sum'><tr><th>Question</th><th>Max</th><th>Marks</th><th class='l'>Main feedback</th></tr>",
+        "<table class='sum'><tr><th>Question</th><th>Max</th><th>Marks</th><th>Level</th><th>Main points to improve</th></tr>",
     ]
     for q in qs:
-        m = "Not attempted" if q.get("status") == "unattempted" else _fmt(q.get("mark"))
-        tags = "; ".join(q.get("tags") or [])[:90]
-        h.append(f"<tr><td>{_esc(q['label'])}</td><td>{_fmt(q.get('max'))}</td><td><b>{m}</b></td>"
-                 f"<td class='l'>{_esc(tags)}</td></tr>")
-    h.append(f"<tr><td><b>Total</b></td><td><b>{_fmt(info.get('maxMarks'))}</b></td><td><b>{_fmt(total)}</b></td><td></td></tr></table>")
+        un = q.get("status") == "unattempted"
+        c, s_, lab = ("#6b7280", "#f1f3f5", "Not attempted") if un else _band(q.get("mark"), q.get("max"))
+        m = "—" if un else _fmt(q.get("mark"))
+        tl = q.get("tags") or []
+        tags = "; ".join(tl[:2]) + (f" (+{len(tl) - 2} more)" if len(tl) > 2 else "")  # whole points only
+        h.append(f"<tr><td><b>{_esc(q['label'])}</b></td><td>{_fmt(q.get('max'))}</td>"
+                 f"<td style='background-color:{s_};color:{c};font-weight:bold'>{m}</td>"
+                 f"<td style='color:{c};font-weight:bold'>{lab}</td><td class='l'>{_esc(tags)}</td></tr>")
+    h.append(f"<tr class='tot'><td>TOTAL</td><td>{_fmt(mx)}</td><td>{_fmt(total)}</td><td>{pct}</td><td></td></tr></table>")
     if total != summed:
-        h.append(f"<p class='meta'>(The questions add up to {_fmt(summed)}; the evaluator set the total.)</p>")
+        h.append(f"<p class='legend'>(The questions add up to {_fmt(summed)}; the evaluator set the total.)</p>")
     blocks = ["\n".join(h)]
+
     for q in qs:
-        h = ["<div class='q'>"]
-        h.append(f"<div class='qh'>{_esc(q['label'])} &nbsp;·&nbsp; "
-                 + ("Not attempted" if q.get("status") == "unattempted" else f"{_fmt(q.get('mark'))} / {_fmt(q.get('max'))} marks")
-                 + "</div>")
+        un = q.get("status") == "unattempted"
+        c, s_, lab = ("#6b7280", "#f1f3f5", "Not attempted") if un else _band(q.get("mark"), q.get("max"))
+        badge = "Not attempted" if un else f"{_fmt(q.get('mark'))} / {_fmt(q.get('max'))}"
+        h = [f"<table style='width:100%;background-color:{c}'><tr>"
+             f"<td class='qband'>{_esc(q['label'])} &nbsp;·&nbsp; {lab}</td>"
+             f"<td style='text-align:right;padding:4pt 8pt'><span class='qbadge' style='color:{c}'>{badge}</span></td>"
+             "</tr></table>"]
         if q["label"] in crops:
             fn, w, hgt = crops[q["label"]]
-            wpt = 500  # fixed size: a fixed image moves to the next page instead of shrinking
-            h.append(f"<img src='{fn}' width='{wpt}' height='{round(wpt * hgt / w)}'/>")
-        if q.get("pages"):
-            h.append(f"<p class='row'><span class='lab'>Your answer:</span> page{'s' if len(q['pages']) > 1 else ''} "
-                     f"{', '.join(str(p) for p in q['pages'])}</p>")
-        if q.get("tags"):
-            h.append("<p class='pts'><span class='lab'>To improve:</span> "
-                     + " · ".join(f"<span class='pt'>{_esc(t)}</span>" for t in q["tags"]) + "</p>")
-        if (q.get("note") or "").strip():
-            h.append(f"<p class='note'><span class='lab'>Evaluator's note:</span> {_kn(q['note'].strip())}</p>")
-        h.append("</div>")
+            h.append("<p class='sec'>Question</p>")
+            h.append(f"<img src='{fn}' width='500' height='{round(500 * hgt / w)}'/>")
+        # review right under the question; the answer pages follow
+        tags = q.get("tags") or []
+        note = (q.get("note") or "").strip()
+        if tags or note:
+            h.append("<p class='sec'>Evaluator's review</p><div class='review'>")
+            if tags:
+                h.append("<p class='tagrow'><b style='color:#374151'>To improve:</b> "
+                         + " ".join(f"<span class='tag'>{_esc(t)}</span>" for t in tags) + "</p>")
+            if note:
+                h.append(f"<p class='note'><span class='notehead'>Note:</span> {_kn(note)}</p>")
+            h.append("</div>")
         blocks.append("\n".join(h))
+        pgs = [p for p in (q.get("pages") or []) if p in answers]
+        if pgs:
+            for k in range(0, len(pgs), 2):
+                row = pgs[k:k + 2]
+                cells = []
+                for n in row:
+                    fn, w, hgt = answers[n]
+                    wpt = 245
+                    cells.append(f"<td style='width:50%;text-align:center;vertical-align:top'>"
+                                 f"<img class='pageimg' src='{fn}' width='{wpt}' height='{round(wpt * hgt / w)}'/>"
+                                 f"<p class='cap'>Your answer · page {n}</p></td>")
+                if len(cells) == 1:
+                    cells.append("<td style='width:50%'></td>")
+                head = (f"<p class='sec'>Your answer — {_esc(q['label'])} (pages {', '.join(str(p) for p in pgs)})</p>"
+                        if k == 0 else "")
+                blocks.append(head + "<table style='width:100%'><tr>" + "".join(cells) + "</tr></table>")
+
     h = []
     if (draft.get("remark") or "").strip():
-        h.append(f"<div class='remark'><b>Overall remark</b><br/>{_kn(draft['remark'].strip())}</div>")
+        h.append("<p class='remarkhead'>OVERALL REMARK</p>")
+        h.append(f"<div class='remark'>{_kn(draft['remark'].strip())}</div>")
+    elif not final:
+        h.append("<p class='remarkhead' style='background-color:#c0392b'>OVERALL REMARK — NOT WRITTEN YET</p>"
+                 "<div class='remark' style='border-color:#c0392b'>Write it on the marking screen (or ask Claude) "
+                 "before sending.</div>")
     if final:
-        h.append(f"<p class='sig'>Evaluated by <b>{_esc(evaluator)}</b> · {time.strftime('%d %b %Y')} · {BRAND}</p>")
+        h.append(f"<p class='sig'>Evaluated by {_esc(evaluator)} · {time.strftime('%d %b %Y')} · {BRAND}</p>")
     else:
-        h.append("<p class='sig' style='color:#b91c1c'><b>DRAFT</b> — for the evaluator to check. "
+        h.append("<p class='draftnote'>DRAFT — for the evaluator to check. "
                  "Not sent to the student until the evaluator approves.</p>")
     blocks.append("\n".join(h))
     return blocks
@@ -183,13 +287,15 @@ def build(sd: Path, info: dict, draft: dict, final: bool, evaluator: str = "") -
         if src.exists() and (not dst.exists() or dst.stat().st_size != src.stat().st_size):
             dst.write_bytes(src.read_bytes())
     crops = question_crops(sd.parent / "qp.pdf", [q["label"] for q in draft["questions"]], work)
-    blocks = _blocks(info, draft, crops, final, evaluator)
+    all_pages = [p for q in draft["questions"] for p in (q.get("pages") or [])]
+    answers = answer_images(sd, all_pages, work)
+    blocks = _blocks(info, draft, crops, answers, final, evaluator)
     name = re.sub(r"[^A-Za-z0-9]+", "_", (draft.get("studentName") or draft.get("student") or "student")).strip("_")
     title = re.sub(r"[^A-Za-z0-9]+", "_", info.get("taskId") or "task").strip("_")
     out = sd / f"{name}_{title}_evaluation{'' if final else '_DRAFT'}.pdf"
 
     # Own pagination: measure each block on a scratch page and start a new page
-    # when it does not fit — a question is never shrunk to squeeze in.
+    # when it does not fit — nothing is shrunk to squeeze in.
     arch = fitz.Archive(str(work))
     a4 = fitz.paper_rect("a4")
     left, right, top, bottom, gap = 40, a4.width - 40, 52, a4.height - 46, 6
@@ -202,7 +308,7 @@ def build(sd: Path, info: dict, draft: dict, final: bool, evaluator: str = "") -
         h = 4000 - spare
         if page is None or (y + h > bottom and y > top):
             page, y = doc.new_page(width=a4.width, height=a4.height), top
-        # a block taller than a whole page (very long notes) is the only thing allowed to shrink
+        # only a block taller than a whole page (very long notes) may shrink
         page.insert_htmlbox(fitz.Rect(left, y, right, min(bottom, y + h + 2)), b, css=CSS, archive=arch,
                             scale_low=0 if h > bottom - top else 1)
         y += h + gap
@@ -211,20 +317,25 @@ def build(sd: Path, info: dict, draft: dict, final: bool, evaluator: str = "") -
     # Running head / foot, watermark, DRAFT stamp.
     wm = ASSETS / "logo_wm.png"
     n = len(doc)
+    navy = (0.07, 0.23, 0.37)
+    saffron = (0.91, 0.47, 0.12)
     for i, page in enumerate(doc):
         r = page.rect
         if wm.exists():
             s = 300
             page.insert_image(fitz.Rect((r.width - s) / 2, (r.height - s) / 2, (r.width + s) / 2, (r.height + s) / 2),
                               filename=str(wm), overlay=False)
-        page.insert_text((40, 32), SITE, fontsize=9, color=(0.07, 0.33, 0.8))
-        page.insert_text((r.width - 40 - fitz.get_text_length(info.get("title", "")[:70], fontsize=9), 32),
-                         info.get("title", "")[:70], fontsize=9, color=(0.2, 0.2, 0.2))
-        page.draw_line((40, 38), (r.width - 40, 38), color=(0.07, 0.23, 0.37), width=0.6)
-        foot = f"{ADDRESS}  {PHONE}"
-        page.draw_line((40, r.height - 36), (r.width - 40, r.height - 36), color=(0.07, 0.23, 0.37), width=0.6)
-        page.insert_text((40, r.height - 24), foot, fontsize=8, color=(0.25, 0.25, 0.25))
-        page.insert_text((r.width - 70, r.height - 24), f"{i + 1} / {n}", fontsize=8, color=(0.25, 0.25, 0.25))
+        page.draw_rect(fitz.Rect(0, 0, r.width, 6), color=None, fill=navy)
+        page.draw_rect(fitz.Rect(0, 6, r.width, 8), color=None, fill=saffron)
+        page.insert_text((40, 30), SITE, fontsize=9, color=(0.07, 0.33, 0.8), fontname="hebo")
+        ttl = info.get("title", "")[:70]
+        page.insert_text((r.width - 40 - fitz.get_text_length(ttl, fontsize=9, fontname="hebo"), 30), ttl,
+                         fontsize=9, color=navy, fontname="hebo")
+        page.draw_line((40, 37), (r.width - 40, 37), color=navy, width=0.6)
+        page.draw_rect(fitz.Rect(0, r.height - 30, r.width, r.height), color=None, fill=navy)
+        page.insert_text((40, r.height - 12), f"{BRAND} · {ADDRESS} · {PHONE}", fontsize=8, color=(1, 1, 1))
+        page.insert_text((r.width - 62, r.height - 12), f"{i + 1} / {n}", fontsize=8.5, color=(1, 1, 1),
+                         fontname="hebo")
         if not final:
             stamp, fs = "DRAFT - awaiting teacher approval", 30
             cx, cy = r.width / 2, r.height / 2

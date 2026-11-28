@@ -123,6 +123,14 @@ def _claude_exe() -> str | None:
     return str(p) if p.exists() else None
 
 
+def _completes(draft: dict, labels: list[str]) -> bool:
+    """True when, after drafting `labels`, every question has a decision and no remark exists yet."""
+    if str(draft.get("remark") or "").strip():
+        return False
+    rest = [q for q in draft.get("questions") or [] if q["label"] not in labels]
+    return all(q.get("status") in ("drafted", "approved", "unattempted") for q in rest)
+
+
 def _ai_prompt(info: dict, draft: dict, sd: Path, labels: list[str]) -> str:
     td = sd.parent
     pages = sorted((sd / "pages").glob("p*.jpg"))
@@ -148,7 +156,7 @@ Write your work by editing ONE file: {sd / 'ai_work.json'} (same format as a dra
 "pages" (page numbers that hold the answer — usually filled already; correct them if wrong), "mark" (whole or half, never above "max"), "tags" (1–4 points copied EXACTLY
 from feedbackPoints in task.json), "note" (1–3 specific sentences in the language the student wrote in) and "status": "drafted".
 If the student did not attempt it: "mark": null, "status": "unattempted". If part is unreadable, say so in the note and mark only what you can read.
-{'Also write "remark" (2–4 sentences: main strength + the one or two things that would raise the score most).' if len(labels) == len(info['questions']) else 'Do not change "remark".'}
+{'Also write "remark" (2–4 sentences for the whole copy, using every question in the file: main strength + the one or two things that would raise the score most).' if _completes(draft, labels) else 'Do not change "remark".'}
 Do not change any other question, do not edit any other file, do not run commands, do not save or return anything.
 When done, reply with one short line per question: label, mark / max."""
 
@@ -173,7 +181,7 @@ def _merge_ai(c: str, t: str, s: str, labels: list[str], whole: bool) -> list[st
                 "ai": True}
         q.update(cand)
         changed.append(q["label"])
-    if whole and str(work.get("remark") or "").strip() and not str(live.get("remark") or "").strip():
+    if str(work.get("remark") or "").strip() and not str(live.get("remark") or "").strip():
         live["remark"] = str(work["remark"]).strip()
     md._write_json(dp, live)
     probs, _ = md.validate_draft(live, info, require_all=False)
