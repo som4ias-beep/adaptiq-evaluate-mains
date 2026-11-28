@@ -444,6 +444,238 @@ def _render_pages(pdf: Path, dest: Path) -> list[str]:
     return files
 
 
+# ── Tesseract (optional, free): page mapping + text for clear English pages ──
+# Handwriting usually scores far below the gate, so those pages (and every
+# Kannada page) stay images for Claude. Only a page at OCR_TEXT_MIN confidence
+# or more is offered to Claude as text. Printed question headers read well,
+# which is what the automatic page mapping relies on.
+
+OCR_TEXT_MIN = 80.0
+import re as _re
+
+
+def _tesseract() -> str | None:
+    p = shutil.which("tesseract")
+    if p:
+        return p
+    for c in (r"C:\Program Files\Tesseract-OCR\tesseract.exe", r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"):
+        if Path(c).exists():
+            return c
+    return None
+
+
+def _ocr_page(exe: str, img: Path) -> tuple[str, float]:
+    import subprocess
+    r = subprocess.run([exe, str(img), "-", "-l", "eng", "--psm", "6", "tsv"], capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", timeout=120,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    words, confs, lines, last = [], [], [], None
+    for row in r.stdout.splitlines()[1:]:
+        f = row.split("\t")
+        if len(f) < 12 or not f[11].strip():
+            continue
+        try:
+            conf = float(f[10])
+        except ValueError:
+            continue
+        if conf < 0:
+            continue
+        key = (f[2], f[3], f[4])  # block, paragraph, line
+        if key != last:
+            lines.append([])
+            last = key
+        lines[-1].append(f[11])
+        confs.append(conf)
+    text = "\n".join(" ".join(l) for l in lines)
+    return text, (sum(confs) / len(confs) if confs else 0.0)
+
+
+def _ocr_copy(sd: Path, pages: list[str]) -> dict:
+    """pages/pNNN.txt + ocr.json {page: {conf, textOk}}. Cached; silent if Tesseract is missing."""
+    exe = _tesseract()
+    if not exe or not pages:
+        return {}
+    meta_p = sd / "ocr.json"
+    meta = _read_json(meta_p, {}) or {}
+    if meta.get("_skipped"):
+        return meta
+    # Sample two answer pages first: a handwritten or Kannada copy scores far
+    # below the gate, and OCR-ing all of it (~8 s a page) would gain nothing.
+    if not any(k.isdigit() for k in meta) and len(pages) >= 6:
+        sample = [pages[len(pages) // 3], pages[(2 * len(pages)) // 3]]
+        best = 0.0
+        for img in sample:
+            try:
+                text, conf = _ocr_page(exe, Path(img))
+            except Exception:  # noqa: BLE001
+                continue
+            n = int(Path(img).stem[1:])
+            Path(img).with_suffix(".txt").write_text(text, encoding="utf-8")
+            meta[str(n)] = {"conf": round(conf, 1), "textOk": conf >= OCR_TEXT_MIN}
+            best = max(best, conf)
+        if best < OCR_TEXT_MIN - 10:
+            meta["_skipped"] = "handwritten or not English — every page is read from its image"
+            _write_json(meta_p, meta)
+            return meta
+    for img in pages:
+        n = int(Path(img).stem[1:])
+        txt_p = Path(img).with_suffix(".txt")
+        if str(n) in meta and txt_p.exists():
+            continue
+        try:
+            text, conf = _ocr_page(exe, Path(img))
+        except Exception:  # noqa: BLE001
+            continue
+        txt_p.write_text(text, encoding="utf-8")
+        meta[str(n)] = {"conf": round(conf, 1), "textOk": conf >= OCR_TEXT_MIN}
+    _write_json(meta_p, meta)
+    return meta
+
+
+def _ocr_head(exe: str, img: Path) -> str:
+    """Text of the top quarter of a page — where the printed question number sits."""
+    try:
+        import fitz
+        import tempfile
+        with fitz.open(img) as d:
+            r = d[0].rect
+            pix = d[0].get_pixmap(clip=fitz.Rect(0, 0, r.width, r.height * 0.25))
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "head.png"
+            pix.save(str(f))
+            return _ocr_page(exe, f)[0]
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+import difflib as _difflib
+
+
+def _norm(s: str) -> str:
+    return _re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+
+
+def _qp_wording(qp: Path, labels: list[str]) -> dict[str, str]:
+    """First ~60 characters of each question's English wording, from the question paper."""
+    try:
+        import fitz
+    except ImportError:
+        return {}
+    nums = {str(int(_re.sub(r"\D", "", l) or 0)): l for l in labels if _re.sub(r"\D", "", l)}
+    out: dict[str, str] = {}
+    with fitz.open(qp) as doc:
+        for page in doc:
+            text = page.get_text()
+            if not _re.search(r"\(\s*\d+(\.\d+)?\s*marks?\s*\)", text, _re.I):
+                continue
+            lines = [x.strip() for x in text.splitlines() if x.strip()]
+            for i, line in enumerate(lines[:14]):
+                m = _re.match(r"^(\d{1,2})\s*\.\s*(.*)$", line)
+                if m and nums.get(m.group(1)) and nums[m.group(1)] not in out:
+                    rest = m.group(2) or (lines[i + 1] if i + 1 < len(lines) else "")
+                    w = _norm(rest)[:60]
+                    if len(w) >= 15:
+                        out[nums[m.group(1)]] = w
+                    break
+    return out
+
+
+def _qp_starts(qp: Path, labels: list[str]) -> dict[int, str]:
+    """Page (1-based) of the question paper where each question starts, from its text layer."""
+    try:
+        import fitz
+    except ImportError:
+        return {}
+    nums = {str(int(_re.sub(r"\D", "", l) or 0)): l for l in labels if _re.sub(r"\D", "", l)}
+    starts = {}
+    with fitz.open(qp) as doc:
+        for i, page in enumerate(doc):
+            text = page.get_text()
+            if not _re.search(r"\(\s*\d+(\.\d+)?\s*marks?\s*\)", text, _re.I):
+                continue  # only question pages carry "(10 marks)" — skips cover / instructions
+            for line in text.splitlines()[:12]:
+                m = _re.match(r"^\s*(\d{1,2})\s*\.\s*$|^\s*(\d{1,2})\s*\.\s+\S", line)
+                if m:
+                    lab = nums.get(m.group(1) or m.group(2))
+                    if lab and lab not in starts.values():
+                        starts[i + 1] = lab
+                    break
+    return starts
+
+
+def _auto_map(td: Path, sd: Path, draft: dict, n_pages: int) -> list[str]:
+    """Fills empty questions[i].pages. Same page count as the booklet → booklet layout;
+    otherwise printed question numbers found by Tesseract on the scanned pages."""
+    labels = [q["label"] for q in draft["questions"]]
+    starts: dict[int, str] = {}
+    qp = td / "qp.pdf"
+    qp_pages = 0
+    if qp.exists():
+        try:
+            import fitz
+            with fitz.open(qp) as d:
+                qp_pages = len(d)
+        except Exception:  # noqa: BLE001
+            qp_pages = 0
+    if qp_pages and qp_pages == n_pages:
+        starts = _qp_starts(qp, labels)
+    if not starts:
+        nums = {str(int(_re.sub(r"\D", "", l) or 0)): l for l in labels if _re.sub(r"\D", "", l)}
+        wording = _qp_wording(qp, labels) if qp.exists() else {}
+        exe = _tesseract()
+        found: dict[str, tuple[float, int]] = {}  # label -> (score, page): best page per question
+        for n in range(1, n_pages + 1):
+            tp = sd / "pages" / f"p{n:03d}.txt"
+            hp = sd / "pages" / f"p{n:03d}.head.txt"
+            if tp.exists():
+                src = tp.read_text(encoding="utf-8")
+            elif hp.exists():
+                src = hp.read_text(encoding="utf-8")
+            elif exe:
+                src = _ocr_head(exe, sd / "pages" / f"p{n:03d}.jpg")
+                hp.write_text(src, encoding="utf-8")
+            else:
+                continue
+            head = [x for x in src.splitlines() if x.strip()][:6]
+            # 1) the printed question wording (reads well even on photos)
+            blob = _norm(" ".join(head))
+            best_lab, best = None, 0.0
+            for lab, w in wording.items():
+                sc = _difflib.SequenceMatcher(None, blob[: len(w) + 40], w).find_longest_match(
+                    0, min(len(blob), len(w) + 40), 0, len(w)).size / max(len(w), 1)
+                if sc > best:
+                    best_lab, best = lab, sc
+            if best_lab and best >= 0.45:
+                if best > found.get(best_lab, (0, 0))[0]:
+                    found[best_lab] = (best, n)
+                continue
+            # 2) else the printed number at the top ("2." / "2)")
+            for line in head[:3]:
+                m = _re.match(r"^\W{0,3}(\d{1,2})\s*[.)]\s", line)
+                if m and nums.get(m.group(1)) and nums[m.group(1)] not in found:
+                    found[nums[m.group(1)]] = (0.3, n)
+                    break
+        # one start page per question, and starts must follow the question order
+        cand = sorted(((pg, lab) for lab, (_, pg) in found.items()), key=lambda x: x[0])
+        last_idx = -1
+        for pg, lab in cand:
+            idx = labels.index(lab)
+            if idx > last_idx and pg not in starts:
+                starts[pg] = lab
+                last_idx = idx
+    if not starts:
+        return []
+    order = sorted(starts.items())
+    filled = []
+    for k, (pg, lab) in enumerate(order):
+        end = (order[k + 1][0] - 1) if k + 1 < len(order) else n_pages
+        q = next(q for q in draft["questions"] if q["label"] == lab)
+        if not q.get("pages"):
+            q["pages"] = list(range(pg, end + 1))
+            filled.append(lab)
+    return filled
+
+
 def _fetch_one(c: str, t: str, s: str, me: dict, info: dict, claim: bool = True) -> dict:
     sub = fs_get(_sub_path(c, t, s))
     if not sub or not sub.get("answerKey"):
@@ -483,10 +715,19 @@ def _fetch_one(c: str, t: str, s: str, me: dict, info: dict, claim: bool = True)
             draft["remark"] = sub["teacherRemark"]
         _write_json(draft_p, draft)
     n = len(pages) or sub.get("answerPages", 0)
+    ocr = _ocr_copy(sd, pages)
+    if pages:
+        mapped = _auto_map(_task_dir(c, t), sd, draft, len(pages))
+        if mapped:
+            _write_json(draft_p, draft)
+    text_pages = sorted(int(k) for k, v in ocr.items() if v.get("textOk"))
     return {
         "student": s, "name": sub.get("studentName", ""), "late": bool(sub.get("late")),
         "pages": n, "pageImages": pages, "answerPdf": str(ans), "draft": str(draft_p),
         "suggestByq": n > LONG_COPY_PAGES,
+        "ocr": ({"textPages": text_pages,
+                 "note": "Read pNNN.txt instead of the image ONLY for these pages; every other page "
+                         "(handwriting, Kannada) is read from its image."} if ocr else None),
         "pagesNote": None if pages else "PyMuPDF not installed — read answer.pdf directly (pip install pymupdf for page images).",
     }
 

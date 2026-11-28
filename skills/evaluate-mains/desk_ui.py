@@ -129,6 +129,12 @@ def _ai_prompt(info: dict, draft: dict, sd: Path, labels: list[str]) -> str:
     page_line = (f"Page images: {sd / 'pages'} (p001.jpg … p{len(pages):03d}.jpg)." if pages
                  else f"No page images — read {sd / 'answer.pdf'} with the Read tool, 10–20 pages at a time.")
     which = ", ".join(labels)
+    ocr = md._read_json(sd / "ocr.json", {}) or {}
+    text_pages = sorted(int(k) for k, v in ocr.items() if k.isdigit() and v.get("textOk"))
+    if text_pages:
+        page_line += (f" Clean English OCR text exists for pages {text_pages} (pNNN.txt next to the image): "
+                      "you may read the .txt for those pages, opening the image if the text looks wrong. "
+                      "Read every other page from its image. Never use OCR text for Kannada.")
     return f"""You are drafting marks for a KPSC Mains answer copy. A teacher reviews everything you write.
 
 First read the marking rules: the sections "Hard rules", "Reading a copy" and "Marking guide (UPSC / KPSC Mains standard)" in {SKILL}.
@@ -139,7 +145,7 @@ Student: {draft.get('studentName') or draft.get('student')}{' (LATE submission �
 
 Draft ONLY these questions: {which}.
 Write your work by editing ONE file: {sd / 'ai_work.json'} (same format as a draft.json). For each of those questions set
-"pages" (page numbers that hold the answer), "mark" (whole or half, never above "max"), "tags" (1–4 points copied EXACTLY
+"pages" (page numbers that hold the answer — usually filled already; correct them if wrong), "mark" (whole or half, never above "max"), "tags" (1–4 points copied EXACTLY
 from feedbackPoints in task.json), "note" (1–3 specific sentences in the language the student wrote in) and "status": "drafted".
 If the student did not attempt it: "mark": null, "status": "unattempted". If part is unreadable, say so in the note and mark only what you can read.
 {'Also write "remark" (2–4 sentences: main strength + the one or two things that would raise the score most).' if len(labels) == len(info['questions']) else 'Do not change "remark".'}

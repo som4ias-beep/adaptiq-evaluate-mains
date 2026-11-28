@@ -84,7 +84,14 @@ admin uploaded one, `pageImages` (p001.jpg …), and the `draft` path.
   only right answer.
 - Read the page images in order with the Read tool. If there are no page images, read
   `answerPdf` with the Read tool, 10–20 pages at a time.
-- Map pages to questions: note in `questions[i].pages` which pages hold each answer.
+- Pages are usually **mapped already**: `fetch` fills `questions[i].pages` from the question
+  paper layout (or, with Tesseract installed, from the printed question wording on the scans).
+  Check the first page of each answer; fix `pages` if a student wrote out of order.
+- `ocr.textPages` (only when Tesseract is installed): pages whose English text read cleanly
+  (≥ 80% confidence). For THOSE pages you may read `pNNN.txt` instead of the image; open the
+  image too if the text looks wrong. Every other page — handwriting, Kannada — read the image.
+  Never use OCR text for a Kannada answer.
+- If pages are not mapped: note in `questions[i].pages` which pages hold each answer.
   Students number answers in the margin; if an answer is out of order, follow the number.
 - A question the student did not attempt: `"mark": null, "status": "unattempted"`.
 

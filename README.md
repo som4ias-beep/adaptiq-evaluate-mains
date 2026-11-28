@@ -19,6 +19,12 @@ say "return".
    ```
    pip install pymupdf
    ```
+   *(Optional)* **Tesseract OCR** — finds which pages belong to which question on scans with
+   extra or missing pages, and lets Claude read typed/neat English pages as text:
+   ```
+   winget install UB-Mannheim.TesseractOCR
+   ```
+   Handwritten and Kannada pages are always read by Claude from the image.
 4. **Install this plugin**: open Claude Code and type these two lines:
    ```
    /plugin marketplace add som4ias-beep/adaptiq-evaluate-mains
