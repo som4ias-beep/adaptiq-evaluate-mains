@@ -1,0 +1,12 @@
+{
+  "name": "adaptiq",
+  "owner": { "name": "AdaptIQ" },
+  "plugins": [
+    {
+      "name": "evaluate-mains",
+      "source": "./",
+      "description": "Mark AdaptIQ KPSC Mains answer copies (for evaluators added to the course).",
+      "version": "1.0.0"
+    }
+  ]
+}

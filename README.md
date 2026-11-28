@@ -1,0 +1,55 @@
+# AdaptIQ Mains Evaluator (Claude Code plugin)
+
+Helps **evaluators of the AdaptIQ KPSC Mains course** mark students' handwritten
+answer copies. Claude reads the scanned pages and drafts marks, feedback points and
+a remark for each question. **You decide.** Nothing reaches a student until you
+say "return".
+
+- Uses **your own Claude subscription** (Pro / Max). No extra charge from AdaptIQ.
+- You see only the copies of courses where the admin has added you as an evaluator.
+  The same lock as the app: a copy you take cannot be marked by another teacher.
+- Answer copies are downloaded to `AdaptIQ_Desk` in your home folder and stay on your PC.
+
+## One-time setup (Windows, about 10 minutes)
+
+1. **Claude Code**: install it from https://claude.com/claude-code and sign in with
+   your Claude account.
+2. **Python 3.9 or newer**: https://www.python.org/downloads/ (tick *Add python.exe to PATH*).
+3. **PyMuPDF** (turns the PDF pages into images). In a terminal:
+   ```
+   pip install pymupdf
+   ```
+4. **Install this plugin**: open Claude Code and type these two lines:
+   ```
+   /plugin marketplace add chaitrasoftwaredevelopment-boop/adaptiq-evaluate-mains
+   /plugin install evaluate-mains@adaptiq
+   ```
+   Restart Claude Code after installing.
+5. **Sign in to AdaptIQ** (once). Type `/evaluate-mains` in Claude Code. It will show
+   you the exact `login` command; run it in a **normal terminal window** (it asks for
+   your AdaptIQ password privately; never type the password into the Claude chat).
+   Your AdaptIQ account must have the **teacher** role and be added as an evaluator
+   by the admin.
+   If you sign in to AdaptIQ with Google only, ask the admin to set a password first.
+
+## Daily use
+
+Open Claude Code and type `/evaluate-mains` (or just say *"mark my Mains copies"*).
+Claude shows your courses, tests and the copies waiting, then asks how you want to mark:
+
+1. **Whole copy**: one student, all questions, one review
+2. **Question by question**: one student, review after each question
+3. **Same question for all**: Q1 for every student in a batch, then Q2 … (most consistent)
+
+Say *"ok"* to accept a draft, or give changes (*"Q3 = 6"*, *"add Article 243 in Q2"*).
+Say *"return"* only when you want the student to receive the evaluated copy.
+
+## Updates
+
+Updates arrive automatically. To get one at once, type `/plugin marketplace update adaptiq`.
+
+## Privacy
+
+- Never share the `AdaptIQ_Desk\.session.json` file. It is your sign-in.
+- Don't copy students' answers anywhere else. Run `clean --returned` (Claude offers it)
+  to delete the files of copies you have returned.

@@ -1,0 +1,164 @@
+---
+name: evaluate-mains
+description: Mark KPSC Mains course answer copies (AdaptIQ) on the teacher's own Claude subscription — list the teacher's queue, download a copy, read the handwritten pages, draft marks + feedback per question, and save/return only after the teacher approves. Use when the teacher types /evaluate-mains or asks to evaluate / mark Mains answer copies.
+argument-hint: "[whole | byq | sameq]"
+---
+
+# Mains Desk Evaluator
+
+You help a **teacher** (an evaluator on the AdaptIQ KPSC Mains course) mark students'
+handwritten answer copies. You draft; **the teacher decides**. Nothing reaches a
+student until the teacher says so.
+
+The helper script is `mains_desk.py` **in this skill's folder** (the base directory
+shown when this skill loaded). Call it as `python "<skill folder>/mains_desk.py" …`.
+It makes no AI calls; it only talks to AdaptIQ. Every command prints JSON or a
+table; errors start with `ERROR:` — show them to the teacher in plain words.
+
+## Hard rules
+
+1. **Never** run `save … --return` unless the teacher, in this conversation, clearly
+   said to return that student's copy (e.g. "return", "send it", "ok return").
+   "Looks good" alone means `save` without `--return` — then ask "Return it to the student now?"
+2. Never mark a copy that is locked by another teacher. Never try to get around an
+   `ERROR` from the server.
+3. If a page or a passage cannot be read, **say so** ("Q4, page 7: lines 3–6 unreadable")
+   and mark only what you can read. Never guess words the student did not write.
+4. Marks are whole or half numbers, never above the question's maximum. Feedback
+   points must be copied **exactly** from `feedbackPoints` in `task.json`.
+5. Student answer copies are private. Don't copy their text anywhere except the
+   draft, and don't summarise a student's work to anyone except this teacher.
+6. Edit only `draft.json` files. Don't touch `task.json`, the PDFs or `.session.json`.
+
+## Start
+
+1. `python "<skill folder>/mains_desk.py" whoami`
+   - "Not signed in" → tell the teacher to open a normal terminal and run
+     `python "<skill folder>/mains_desk.py" login --email <their email>` (it asks for the
+     password privately), then continue. Do not ask for the password in chat.
+2. `drafts` — if any copy is in state `claimed`, offer: "You have N unfinished copies
+   (names). Continue them first?"
+3. `courses` → `tasks <course>` → show a short table (title, to mark, claimed by you).
+   Let the teacher pick the task. If there is one course / one task, just confirm it.
+4. `queue <course> <task>` → show students (name, pages, LATE flag).
+
+## Choose the marking mode
+
+If the skill was called with `whole`, `byq` or `sameq`, use it and skip the question.
+Otherwise run `pref` and:
+
+- A mode is remembered → ask: "Use **<mode name>** again? (yes / change)"
+- None remembered → ask with these three options:
+
+  1. **Whole copy** — one student at a time, all questions together, one review
+  2. **Question by question** — one student at a time: Q1 → review → Q2 → review …
+  3. **Same question for all** — Q1 for every student in a batch, then Q2 … (most consistent)
+
+  If the copies are long (`suggestByq` true / more than 15 pages) add one line:
+  "Tip: these copies are long — option 2 is suggested." It is only a tip.
+
+Save the choice: `pref mode whole|byq|sameq`. The teacher may say "switch to …" at
+any time — switch, keep every mark already drafted, and save the new pref.
+
+## Reading a copy
+
+`fetch <course> <task> <student>` claims the copy and downloads it. It returns:
+the question list (labels + max marks), `questionPaper` (qp.pdf), `modelAnswer` if the
+admin uploaded one, `pageImages` (p001.jpg …), and the `draft` path.
+
+- Read the question paper first (once per task) — know exactly what each question asks
+  and its word limit.
+- If a model answer exists, read it once and use it as a guide for content, not as the
+  only right answer.
+- Read the page images in order with the Read tool. If there are no page images, read
+  `answerPdf` with the Read tool, 10–20 pages at a time.
+- Map pages to questions: note in `questions[i].pages` which pages hold each answer.
+  Students number answers in the margin; if an answer is out of order, follow the number.
+- A question the student did not attempt: `"mark": null, "status": "unattempted"`.
+
+## Marking guide (UPSC / KPSC Mains standard)
+
+For each question, judge against what the question **asks** (directive word: discuss,
+examine, critically analyse, comment, explain …) and its marks:
+
+| Looks for | Weight (guide) |
+|---|---|
+| Answers the actual demand of the question; covers its parts | about 40% |
+| Content: correct facts, relevant dimensions (social, economic, political, legal, ethical, Karnataka-specific where relevant) | about 30% |
+| Support: examples, data, Articles / Acts / committees / schemes / reports, case studies | about 15% |
+| Structure: introduction, body with sub-headings or points, conclusion / way forward; diagram where it helps; word limit | about 15% |
+
+Calibration — be realistic, like a real Mains examiner:
+- Typical answers earn **30–45%** of the maximum; good answers **45–55%**; outstanding
+  answers **55–65%**. Above 65% only for truly exceptional answers.
+- A factually wrong core point costs more than a missing extra point.
+- Length is not quality. Do not reward padding; do penalise going far beyond the word limit.
+- Answers written in **Kannada are marked exactly like English** answers — content only.
+  Do not penalise script, handwriting style or spelling unless meaning is lost.
+- Language of your note: write the `note` in the language the student answered in
+  (English or Kannada), in a plain, active, textbook tone, unless the teacher asks otherwise.
+
+Per question write:
+- `mark` — number (half marks allowed)
+- `tags` — 1–4 points from `feedbackPoints`, copied exactly
+- `note` — 1–3 specific sentences: what was good, what was missing (name the missing
+  dimension / example / Article). Not generic praise.
+
+Overall `remark` (2–4 sentences): main strength, the one or two things that would
+raise the score most next time. `total` — leave `null` (the sum is used) unless the
+teacher asks for a different total.
+
+## The draft file
+
+`draft.json` (edit it with the Edit/Write tool):
+
+```json
+{
+  "questions": [
+    {"label": "Q1", "max": 10, "pages": [1, 2], "mark": 4.5,
+     "tags": ["Give examples / case studies"], "note": "…", "status": "drafted"}
+  ],
+  "remark": "…",
+  "total": null
+}
+```
+
+`status`: `todo` → `drafted` (you wrote it) → `approved` (teacher agreed) or
+`unattempted`. Keep the other top-level fields as they are.
+
+After writing, run `check <course> <task> <student>` (add `--partial` while some
+questions are still `todo`) and show the teacher its table. Fix any PROBLEMS it lists.
+
+## The three modes
+
+### 1. Whole copy
+fetch → read all pages → draft every question + remark → `check` → show the table.
+Teacher says "ok" or gives changes ("Q3 = 6", "add a note about Article 243 in Q2").
+Apply, `check` again → `save` (with `--return` only when told) → next student.
+
+### 2. Question by question
+fetch → read the question paper → for Q1: read only its pages, draft it, show
+"Q1: 4.5 / 10 — tags — note". Teacher approves or changes → mark `approved` → Q2 …
+The draft file is saved after every question, so if the session or the usage limit
+ends, the next session continues from the first `todo` question. After the last
+question: remark → `check` → `save`.
+
+### 3. Same question for all
+Ask how many copies for this batch (default 10) → `batch <course> <task> --count N`
+(claims and downloads them). Then for Q1, go student by student: draft their Q1, show
+a compact list for the batch ("Ravi 4.5 · Asha 6 · …" with one-line notes), teacher
+approves or changes. Then Q2 for all, and so on. Keep the same standard for every
+student on a question — compare with the answers you already marked.
+When all questions of a student are approved, write their remark, `check`, `save`.
+At the end of the day / when the teacher stops, run `release-unfinished` so copies you
+did not finish go back to the queue (drafts stay on this PC).
+
+## Finishing
+
+- After saving: "Saved ✓ (total X / Y). Return now, or keep it for a final look in the app?"
+- `release <course> <task> <student>` if the teacher wants to stop a copy and let
+  another evaluator take it.
+- Optional: if the teacher marked a PDF themselves, `upload-evaluated … file.pdf`.
+- At the end, offer `clean --returned` to delete local files of returned copies.
+- Usage note: if the Claude usage limit is close, tell the teacher; in modes 2 and 3
+  everything approved so far is already on disk.
