@@ -44,6 +44,21 @@ Claude shows your courses, tests and the copies waiting, then asks how you want 
 Say *"ok"* to accept a draft, or give changes (*"Q3 = 6"*, *"add Article 243 in Q2"*).
 Say *"return"* only when you want the student to receive the evaluated copy.
 
+## Marking screen (new in 1.1)
+
+Type `/evaluate-mains ui` (or say *"open the marking screen"*). A page opens in your browser
+(it runs on your PC only):
+
+- your courses, tests and the copies waiting, with **LATE** and who holds each copy
+- the answer pages with thumbnails; each question shows which pages hold its answer
+- a card per question: marks (half marks, never above the maximum), feedback points, note,
+  **Approve**, **Not attempted**
+- **✦ Draft with Claude** on one question, or **Draft all**: Claude fills the draft on your own
+  subscription; questions you have approved are never changed
+- **Save marks** (stays with you) or **Save & return to student** (asks first)
+
+Keep the terminal window open while you use the page; close it (Ctrl+C) when you finish.
+
 ## Updates
 
 Updates arrive automatically. To get one at once, type `/plugin marketplace update adaptiq`.

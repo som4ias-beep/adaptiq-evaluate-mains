@@ -1,0 +1,444 @@
+"""
+desk_ui.py — the Mains Desk marking screen (local web page).
+
+    python mains_desk.py ui            # opens http://127.0.0.1:<port>/?t=<token>
+
+A small server on THIS PC only (127.0.0.1, random token in the link). It shows
+the teacher's queue, the answer pages and a card per question; every change is
+written to the same draft.json the chat uses, so Claude (in the chat or from the
+"Draft with Claude" buttons) and the page always share one draft.
+
+Phase 2 — "Draft with Claude": runs Claude Code headless (`claude -p`, the
+teacher's own subscription). Claude edits a scratch copy (ai_work.json); when it
+finishes the server copies ONLY the questions it was asked to draft into
+draft.json, and never touches a question the teacher has approved. Saving and
+returning stay with the teacher (buttons here, same worker routes as the CLI).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import mains_desk as md
+
+HERE = Path(__file__).resolve().parent
+HTML = HERE / "desk_ui.html"
+SKILL = HERE / "SKILL.md"
+TOKEN = secrets.token_urlsafe(24)
+ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+STATUSES = {"todo", "drafted", "approved", "unattempted"}
+
+_jobs: dict[str, dict] = {}      # job id -> {state, log, key, ...}
+_busy: dict[str, str] = {}       # "c/t/s" -> job id (one Claude job per copy)
+_lock = threading.Lock()
+
+
+# ── helpers ──────────────────────────────────────────────────────────────────
+
+def _ids(q: dict, *names: str) -> list[str]:
+    vals = []
+    for n in names:
+        v = str(q.get(n, ""))
+        if not ID_RE.match(v):
+            raise md.DeskError(f"Bad {n}")
+        vals.append(v)
+    return vals
+
+
+def _student_dir(c: str, t: str, s: str) -> Path:
+    return md._task_dir(c, t) / s
+
+
+def _copy_state(c: str, t: str, s: str) -> dict:
+    td = md._task_dir(c, t)
+    info = md._read_json(td / "task.json")
+    sd = td / s
+    dp = sd / "draft.json"
+    draft = md._read_json(dp)
+    if not info or not draft:
+        raise md.DeskError("This copy is not on this PC yet — open it from the queue.")
+    pages = sorted(p.name for p in (sd / "pages").glob("p*.jpg")) if (sd / "pages").exists() else []
+    problems, p = md.validate_draft(draft, info, require_all=False)
+    key = f"{c}/{t}/{s}"
+    return {
+        "task": info, "draft": draft, "mtime": dp.stat().st_mtime,
+        "pages": pages, "hasPdf": (sd / "answer.pdf").exists(),
+        "hasQp": (td / "qp.pdf").exists(), "hasModel": (td / "model.pdf").exists(),
+        "problems": problems, "total": p["total"], "sum": p["_sum"],
+        "aiJob": _busy.get(key), "claude": bool(_claude_exe()),
+    }
+
+
+def _clean_draft(incoming: dict, current: dict, info: dict) -> dict:
+    """Takes the editable parts from the page; everything else stays as on disk."""
+    qs_in = incoming.get("questions")
+    if not isinstance(qs_in, list) or len(qs_in) != len(current.get("questions") or []):
+        raise md.DeskError("Draft does not match the paper (question count).")
+    out_qs = []
+    for cur, q in zip(current["questions"], qs_in):
+        m = q.get("mark")
+        if m is not None:
+            try:
+                m = float(m)
+                m = int(m) if m == int(m) else m
+            except (TypeError, ValueError):
+                m = None
+        pages = [int(x) for x in (q.get("pages") or []) if str(x).isdigit()][:60]
+        st = q.get("status") if q.get("status") in STATUSES else cur.get("status", "todo")
+        out_qs.append({**cur, "mark": m, "tags": [str(x) for x in (q.get("tags") or [])][:15],
+                       "note": str(q.get("note") or "")[:1000], "status": st, "pages": pages})
+    total = incoming.get("total")
+    if total in ("", None):
+        total = None
+    else:
+        try:
+            total = float(total)
+            total = int(total) if total == int(total) else total
+        except (TypeError, ValueError):
+            total = None
+    return {**current, "questions": out_qs, "remark": str(incoming.get("remark") or "")[:4000],
+            "total": total}
+
+
+# ── Claude Code headless (Phase 2) ───────────────────────────────────────────
+
+def _claude_exe() -> str | None:
+    for name in ("claude", "claude.exe", "claude.cmd"):
+        p = shutil.which(name)
+        if p:
+            return p
+    p = Path.home() / ".local" / "bin" / ("claude.exe" if os.name == "nt" else "claude")
+    return str(p) if p.exists() else None
+
+
+def _ai_prompt(info: dict, draft: dict, sd: Path, labels: list[str]) -> str:
+    td = sd.parent
+    pages = sorted((sd / "pages").glob("p*.jpg"))
+    page_line = (f"Page images: {sd / 'pages'} (p001.jpg … p{len(pages):03d}.jpg)." if pages
+                 else f"No page images — read {sd / 'answer.pdf'} with the Read tool, 10–20 pages at a time.")
+    which = ", ".join(labels)
+    return f"""You are drafting marks for a KPSC Mains answer copy. A teacher reviews everything you write.
+
+First read the marking rules: the sections "Hard rules", "Reading a copy" and "Marking guide (UPSC / KPSC Mains standard)" in {SKILL}.
+Question paper: {td / 'qp.pdf'}{' · Model answer (a guide, not the only right answer): ' + str(td / 'model.pdf') if (td / 'model.pdf').exists() else ''}
+Task details (questions, max marks, feedbackPoints): {td / 'task.json'}
+{page_line}
+Student: {draft.get('studentName') or draft.get('student')}{' (LATE submission — do not change marks for that)' if draft.get('late') else ''}
+
+Draft ONLY these questions: {which}.
+Write your work by editing ONE file: {sd / 'ai_work.json'} (same format as a draft.json). For each of those questions set
+"pages" (page numbers that hold the answer), "mark" (whole or half, never above "max"), "tags" (1–4 points copied EXACTLY
+from feedbackPoints in task.json), "note" (1–3 specific sentences in the language the student wrote in) and "status": "drafted".
+If the student did not attempt it: "mark": null, "status": "unattempted". If part is unreadable, say so in the note and mark only what you can read.
+{'Also write "remark" (2–4 sentences: main strength + the one or two things that would raise the score most).' if len(labels) == len(info['questions']) else 'Do not change "remark".'}
+Do not change any other question, do not edit any other file, do not run commands, do not save or return anything.
+When done, reply with one short line per question: label, mark / max."""
+
+
+def _merge_ai(c: str, t: str, s: str, labels: list[str], whole: bool) -> list[str]:
+    sd = _student_dir(c, t, s)
+    work = md._read_json(sd / "ai_work.json") or {}
+    dp = sd / "draft.json"
+    live = md._read_json(dp)
+    info = md._read_json(md._task_dir(c, t) / "task.json")
+    wq = {q.get("label"): q for q in (work.get("questions") or [])}
+    changed = []
+    for q in live["questions"]:
+        if q["label"] not in labels or q.get("status") == "approved":
+            continue
+        n = wq.get(q["label"])
+        if not n or (n.get("mark") is None and n.get("status") != "unattempted" and not n.get("note")):
+            continue
+        cand = {**q, "mark": n.get("mark"), "tags": list(n.get("tags") or []), "note": str(n.get("note") or ""),
+                "pages": [int(x) for x in (n.get("pages") or []) if isinstance(x, (int, float))],
+                "status": "unattempted" if n.get("status") == "unattempted" else "drafted",
+                "ai": True}
+        q.update(cand)
+        changed.append(q["label"])
+    if whole and str(work.get("remark") or "").strip() and not str(live.get("remark") or "").strip():
+        live["remark"] = str(work["remark"]).strip()
+    md._write_json(dp, live)
+    probs, _ = md.validate_draft(live, info, require_all=False)
+    return changed if not probs else changed + [f"(check: {p})" for p in probs]
+
+
+def _run_ai(job_id: str, c: str, t: str, s: str, labels: list[str], whole: bool) -> None:
+    job = _jobs[job_id]
+    key = f"{c}/{t}/{s}"
+    sd = _student_dir(c, t, s)
+    try:
+        info = md._read_json(md._task_dir(c, t) / "task.json")
+        draft = md._read_json(sd / "draft.json")
+        md._write_json(sd / "ai_work.json", draft)
+        exe = _claude_exe()
+        cmd = [exe, "-p", _ai_prompt(info, draft, sd, labels),
+               "--permission-mode", "acceptEdits",
+               "--allowedTools", "Read", "Edit",
+               "--disallowedTools", "Bash", "Write", "WebFetch", "WebSearch", "Task", "NotebookEdit",
+               "--add-dir", str(sd.parent), "--add-dir", str(HERE),
+               "--output-format", "text"]
+        job["state"] = "running"
+        p = subprocess.run(cmd, cwd=str(sd), capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=1800,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        job["log"] = (p.stdout or "").strip()[-3000:] + (("\n" + p.stderr.strip()[-1500:]) if p.returncode else "")
+        if p.returncode != 0:
+            job["state"] = "error"
+            low = job["log"].lower()
+            job["error"] = ("Claude usage limit reached — try later." if "limit" in low
+                            else "Not signed in to Claude Code — open Claude Code once and sign in." if "login" in low or "auth" in low
+                            else "Claude stopped with an error (see details).")
+            return
+        job["changed"] = _merge_ai(c, t, s, labels, whole)
+        job["state"] = "done"
+    except subprocess.TimeoutExpired:
+        job.update(state="error", error="Claude took longer than 30 minutes and was stopped.")
+    except Exception as e:  # noqa: BLE001
+        job.update(state="error", error=str(e))
+    finally:
+        with _lock:
+            _busy.pop(key, None)
+        job["finished"] = time.time()
+
+
+# ── HTTP ─────────────────────────────────────────────────────────────────────
+
+class H(BaseHTTPRequestHandler):
+    server_version = "MainsDesk/1"
+
+    def log_message(self, *a):  # quiet
+        pass
+
+    # -- plumbing
+    def _send(self, code: int, body: bytes, ctype: str, extra: dict | None = None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+    def _ok_origin(self) -> bool:
+        host = (self.headers.get("Host") or "").split(":")[0]
+        if host not in ("127.0.0.1", "localhost"):
+            return False
+        q = parse_qs(urlparse(self.path).query)
+        tok = self.headers.get("X-Desk-Token") or (q.get("t") or [""])[0]
+        return secrets.compare_digest(tok, TOKEN)
+
+    def _body(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 2_000_000:
+            raise md.DeskError("Request too large")
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def _file(self, path: Path, ctype: str):
+        if not path.exists():
+            return self._json({"error": "File not found"}, 404)
+        self._send(200, path.read_bytes(), ctype)
+
+    # -- routes
+    def do_GET(self):
+        u = urlparse(self.path)
+        if u.path == "/":
+            host = (self.headers.get("Host") or "").split(":")[0]
+            if host not in ("127.0.0.1", "localhost"):
+                return self._send(403, b"Forbidden", "text/plain")
+            return self._send(200, HTML.read_bytes(), "text/html; charset=utf-8",
+                              {"Content-Security-Policy": "default-src 'self'; img-src 'self' data:; "
+                               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                               "font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; "
+                               "frame-src 'self'; object-src 'self'"})
+        if not self._ok_origin():
+            return self._json({"error": "Forbidden"}, 403)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        try:
+            if u.path == "/api/me":
+                me = md._me()
+                return self._json({**me, "deskFolder": str(md.DESK), "claude": bool(_claude_exe())})
+            if u.path == "/api/courses":
+                me = md._me()
+                return self._json([{"courseId": c["_id"], "title": c.get("title", "")}
+                                   for c in md._evaluable_courses(me)])
+            if u.path == "/api/tasks":
+                (c,) = _ids(q, "course")
+                me = md._me()
+                rows = []
+                for t in md._tasks(c, me):
+                    try:
+                        subs = md.fs_list(md._sub_path(c, t["_id"]))
+                    except md.DeskError:
+                        subs = []
+                    st = {"submitted": 0, "claimed": 0, "mine": 0, "returned": 0}
+                    for s in subs:
+                        k = s.get("status", "submitted")
+                        st[k] = st.get(k, 0) + 1
+                        if k == "claimed" and s.get("evaluatorId") == me["uid"]:
+                            st["mine"] += 1
+                    rows.append({"taskId": t["_id"], "title": t.get("title", ""), "kind": t.get("kind", ""),
+                                 "opensAt": t.get("opensAt"), "questions": len(t.get("questions") or []),
+                                 "maxMarks": t.get("maxMarks"), "uploaded": len(subs),
+                                 "waiting": st["submitted"], "mine": st["mine"],
+                                 "others": st["claimed"] - st["mine"], "returned": st["returned"]})
+                rows.sort(key=lambda r: r["opensAt"] or "", reverse=True)
+                return self._json(rows)
+            if u.path == "/api/queue":
+                c, t = _ids(q, "course", "task")
+                return self._json(md._queue(c, t, md._me(), True))
+            if u.path == "/api/copy":
+                c, t, s = _ids(q, "course", "task", "student")
+                return self._json(_copy_state(c, t, s))
+            if u.path == "/api/mtime":
+                c, t, s = _ids(q, "course", "task", "student")
+                dp = _student_dir(c, t, s) / "draft.json"
+                return self._json({"mtime": dp.stat().st_mtime if dp.exists() else 0,
+                                   "aiJob": _busy.get(f"{c}/{t}/{s}")})
+            if u.path == "/api/page":
+                c, t, s = _ids(q, "course", "task", "student")
+                n = int(q.get("n", "1"))
+                return self._file(_student_dir(c, t, s) / "pages" / f"p{n:03d}.jpg", "image/jpeg")
+            if u.path == "/api/pdf":
+                c, t = _ids(q, "course", "task")
+                which = q.get("which")
+                td = md._task_dir(c, t)
+                if which in ("qp", "model"):
+                    return self._file(td / f"{which}.pdf", "application/pdf")
+                if which == "answer":
+                    (s,) = _ids(q, "student")
+                    return self._file(td / s / "answer.pdf", "application/pdf")
+                return self._json({"error": "Bad file"}, 400)
+            if u.path == "/api/job":
+                job = _jobs.get(q.get("id", ""))
+                return self._json(job or {"state": "unknown"})
+            if u.path == "/api/drafts":
+                rows = []
+                for dp, d in md._local_drafts():
+                    qs = d.get("questions") or []
+                    rows.append({"course": d.get("courseId"), "task": d.get("taskId"), "student": d.get("student"),
+                                 "name": d.get("studentName"), "state": d.get("state"),
+                                 "done": sum(1 for x in qs if x.get("status") in ("drafted", "approved", "unattempted")),
+                                 "approved": sum(1 for x in qs if x.get("status") in ("approved", "unattempted")),
+                                 "questions": len(qs)})
+                return self._json(rows)
+            return self._json({"error": "Not found"}, 404)
+        except md.DeskError as e:
+            return self._json({"error": str(e)}, 400)
+        except Exception as e:  # noqa: BLE001
+            return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+
+    def do_POST(self):
+        if not self._ok_origin():
+            return self._json({"error": "Forbidden"}, 403)
+        u = urlparse(self.path)
+        try:
+            b = self._body()
+            if u.path == "/api/open":
+                c, t, s = _ids(b, "course", "task", "student")
+                me = md._me()
+                info = md._ensure_task_files(c, t)
+                md._fetch_one(c, t, s, me, info, claim=True)
+                return self._json(_copy_state(c, t, s))
+            if u.path == "/api/draft":
+                c, t, s = _ids(b, "course", "task", "student")
+                dp = _student_dir(c, t, s) / "draft.json"
+                cur = md._read_json(dp)
+                info = md._read_json(md._task_dir(c, t) / "task.json")
+                if not cur or not info:
+                    raise md.DeskError("This copy is not on this PC.")
+                if b.get("baseMtime") and abs(dp.stat().st_mtime - float(b["baseMtime"])) > 1e-6:
+                    return self._json({"error": "The draft changed on disk (Claude or another window). "
+                                                "Reload to see it.", "conflict": True}, 409)
+                new = _clean_draft(b.get("draft") or {}, cur, info)
+                md._write_json(dp, new)
+                probs, p = md.validate_draft(new, info, require_all=False)
+                return self._json({"ok": True, "mtime": dp.stat().st_mtime, "problems": probs,
+                                   "total": p["total"], "sum": p["_sum"]})
+            if u.path == "/api/save":
+                c, t, s = _ids(b, "course", "task", "student")
+                info, draft, dp = md._load(c, t, s)
+                probs, p = md.validate_draft(draft, info, require_all=True)
+                if probs:
+                    return self._json({"error": "Not saved — fix these first:", "problems": probs}, 400)
+                p.pop("_sum")
+                p["return"] = bool(b.get("return"))
+                md._worker_json("/mains/evaluate", p)
+                draft["state"] = "returned" if p["return"] else "saved"
+                draft["savedAt"] = time.strftime("%Y-%m-%d %H:%M")
+                md._write_json(dp, draft)
+                return self._json({"ok": True, "returned": p["return"], "total": p["total"],
+                                   "maxMarks": info["maxMarks"]})
+            if u.path == "/api/release":
+                c, t, s = _ids(b, "course", "task", "student")
+                md._worker_json("/mains/claim", {"courseId": c, "taskId": t, "student": s, "release": True})
+                dp = _student_dir(c, t, s) / "draft.json"
+                d = md._read_json(dp)
+                if d:
+                    d["state"] = "released"
+                    md._write_json(dp, d)
+                return self._json({"ok": True})
+            if u.path == "/api/ai":
+                c, t, s = _ids(b, "course", "task", "student")
+                if not _claude_exe():
+                    raise md.DeskError("Claude Code was not found on this PC. Draft from the chat instead.")
+                info, draft, _ = md._load(c, t, s)
+                all_labels = [x["label"] for x in draft["questions"]]
+                if b.get("label"):
+                    if b["label"] not in all_labels:
+                        raise md.DeskError("Unknown question")
+                    labels = [b["label"]]
+                else:
+                    labels = [x["label"] for x in draft["questions"] if x.get("status") != "approved"]
+                if not labels:
+                    raise md.DeskError("Every question is already approved.")
+                key = f"{c}/{t}/{s}"
+                with _lock:
+                    if key in _busy:
+                        raise md.DeskError("Claude is already drafting this copy.")
+                    jid = uuid.uuid4().hex[:12]
+                    _jobs[jid] = {"id": jid, "state": "starting", "labels": labels, "key": key,
+                                  "started": time.time()}
+                    _busy[key] = jid
+                whole = not b.get("label")
+                threading.Thread(target=_run_ai, args=(jid, c, t, s, labels, whole), daemon=True).start()
+                return self._json(_jobs[jid])
+            return self._json({"error": "Not found"}, 404)
+        except md.DeskError as e:
+            return self._json({"error": str(e)}, 400)
+        except Exception as e:  # noqa: BLE001
+            return self._json({"error": f"{type(e).__name__}: {e}"}, 500)
+
+
+def serve(port: int = 0, open_browser: bool = True) -> None:
+    md._id_token()  # fail early if not signed in
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), H)
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/?t={TOKEN}"
+    print(json.dumps({"ok": True, "url": url,
+                      "message": "Marking screen is running. Keep this window open; press Ctrl+C to stop."}),
+          flush=True)
+    if open_browser:
+        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()

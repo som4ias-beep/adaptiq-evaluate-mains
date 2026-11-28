@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mains Desk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Kannada:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f6f7f9;--surface:#fff;--surface2:#f0f2f5;--border:#dfe3e8;--text:#17202a;--muted:#5f6b7a;
+  --accent:#4f46e5;--accent-soft:#eef0ff;--ok:#15803d;--ok-soft:#e7f6ec;--warn:#b45309;--warn-soft:#fdf3e2;
+  --bad:#b91c1c;--bad-soft:#fdeaea;--ai:#7c3aed;--ai-soft:#f3edff;
+  --font:Inter,"Noto Sans Kannada","Nirmala UI",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f1318;--surface:#171c23;--surface2:#1f262f;--border:#2c3440;--text:#e6eaf0;--muted:#9aa5b4;
+  --accent:#8b8cf8;--accent-soft:#25264a;--ok:#4ade80;--ok-soft:#163222;--warn:#fbbf24;--warn-soft:#3a2c10;
+  --bad:#f87171;--bad-soft:#3d1a1a;--ai:#c4a5ff;--ai-soft:#2c2142;}}
+:root[data-theme="dark"]{
+  --bg:#0f1318;--surface:#171c23;--surface2:#1f262f;--border:#2c3440;--text:#e6eaf0;--muted:#9aa5b4;
+  --accent:#8b8cf8;--accent-soft:#25264a;--ok:#4ade80;--ok-soft:#163222;--warn:#fbbf24;--warn-soft:#3a2c10;
+  --bad:#f87171;--bad-soft:#3d1a1a;--ai:#c4a5ff;--ai-soft:#2c2142;}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.45 var(--font)}
+button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);padding:6px 12px}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+button.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+button.ai{background:var(--ai-soft);border-color:transparent;color:var(--ai);font-weight:600}
+button.sm{padding:3px 9px;font-size:12.5px}
+input,textarea,select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:6px 8px}
+textarea{width:100%;resize:vertical;min-height:58px}
+a{color:var(--accent)}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}
+header .brand{font-weight:700}
+header .crumbs{color:var(--muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .crumbs a{color:var(--muted);text-decoration:none}
+header .crumbs a:hover{color:var(--accent)}
+.wrap{max-width:1000px;margin:0 auto;padding:16px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px}
+.list .row{display:flex;align-items:center;gap:12px;padding:12px 14px;border-top:1px solid var(--border);cursor:pointer}
+.list .row:first-child{border-top:0}
+.list .row:hover{background:var(--surface2)}
+.list .row.locked{cursor:default;opacity:.6}
+.list .row.locked:hover{background:transparent}
+.grow{flex:1;min-width:0}
+.title{font-weight:600}
+.sub{color:var(--muted);font-size:12.5px}
+.chip{display:inline-block;padding:1px 8px;border-radius:20px;font-size:11.5px;font-weight:600;background:var(--surface2);color:var(--muted);margin:2px 4px 2px 0}
+.chip.warn{background:var(--warn-soft);color:var(--warn)}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}
+.chip.acc{background:var(--accent-soft);color:var(--accent)}
+.chip.ai{background:var(--ai-soft);color:var(--ai)}
+.chip.bad{background:var(--bad-soft);color:var(--bad)}
+h2{font-size:15px;margin:18px 0 8px}
+.empty{color:var(--muted);padding:24px;text-align:center}
+.err{background:var(--bad-soft);color:var(--bad);padding:10px 14px;border-radius:10px;margin:10px 0;white-space:pre-wrap}
+/* copy view */
+.copy{display:grid;grid-template-columns:96px minmax(0,1fr) 440px;height:calc(100vh - 49px)}
+.thumbs{overflow:auto;border-right:1px solid var(--border);background:var(--surface);padding:8px 6px}
+.thumb{position:relative;margin-bottom:8px;border:2px solid transparent;border-radius:6px;cursor:pointer;background:var(--surface2)}
+.thumb img{display:block;width:100%;border-radius:4px}
+.thumb.on{border-color:var(--accent)}
+.thumb .n{position:absolute;left:3px;top:3px;background:rgba(0,0,0,.6);color:#fff;font-size:10.5px;padding:0 5px;border-radius:4px}
+.thumb .q{position:absolute;right:3px;bottom:3px;background:var(--accent);color:#fff;font-size:10px;padding:0 5px;border-radius:4px}
+.viewer{display:flex;flex-direction:column;min-width:0}
+.vbar{display:flex;gap:6px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--border);background:var(--surface);flex-wrap:wrap}
+.vbar .sp{flex:1}
+.stage{flex:1;overflow:auto;background:#2a2f36;display:flex;justify-content:center;align-items:flex-start;padding:12px}
+.stage img{max-width:none;box-shadow:0 2px 10px rgba(0,0,0,.4);background:#fff;transform-origin:center center}
+.side{overflow:auto;border-left:1px solid var(--border);background:var(--bg);padding:10px}
+.qcard{background:var(--surface);border:1px solid var(--border);border-radius:12px;margin-bottom:10px}
+.qcard.cur{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.qhead{display:flex;align-items:center;gap:8px;padding:9px 12px;cursor:pointer}
+.qhead .lab{font-weight:700;min-width:34px}
+.qbody{padding:2px 12px 12px;display:none}
+.qcard.open .qbody{display:block}
+.mark{display:flex;align-items:center;gap:4px}
+.mark input{width:64px;text-align:center;font-weight:700}
+.tags{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}
+.tag{border:1px solid var(--border);border-radius:20px;padding:2px 9px;font-size:12px;cursor:pointer;background:var(--surface);color:var(--muted);user-select:none}
+.tag.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.qacts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.status{font-size:11px;font-weight:700;padding:1px 8px;border-radius:20px}
+.st-todo{background:var(--surface2);color:var(--muted)}
+.st-drafted{background:var(--warn-soft);color:var(--warn)}
+.st-approved{background:var(--ok-soft);color:var(--ok)}
+.st-unattempted{background:var(--bad-soft);color:var(--bad)}
+.foot{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:10px}
+.tot{font-size:20px;font-weight:700}
+.banner{background:var(--ai-soft);color:var(--ai);padding:8px 12px;border-radius:10px;margin-bottom:10px;display:flex;gap:8px;align-items:center}
+.banner.warn{background:var(--warn-soft);color:var(--warn)}
+.spin{width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s 0.8s linear infinite;display:inline-block}
+@keyframes s{to{transform:rotate(360deg)}}
+.saved{font-size:12px;color:var(--muted)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:20}
+.modal .box{background:var(--surface);border-radius:14px;padding:18px;max-width:440px;width:calc(100% - 32px)}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:10px;z-index:30;max-width:90%}
+.kbd{font-size:11px;color:var(--muted)}
+@media (max-width:1100px){.copy{grid-template-columns:72px minmax(0,1fr) 380px}}
+@media (max-width:800px){.copy{grid-template-columns:1fr;height:auto}.thumbs{display:flex;overflow-x:auto;border-right:0;border-bottom:1px solid var(--border)}.thumb{width:64px;flex:none;margin:0 6px 0 0}.stage{height:70vh}.side{border-left:0}}
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">Mains Desk</span>
+  <span class="crumbs" id="crumbs"></span>
+  <span class="sub" id="who"></span>
+</header>
+<main id="app"><div class="empty">Loading…</div></main>
+
+<script>
+"use strict";
+// ── token: first load carries ?t=…; keep it for this tab only, drop it from the address bar
+(function(){const q=new URLSearchParams(location.search);const t=q.get('t');
+  try{if(t)sessionStorage.setItem('deskT',t);}catch(_){}
+  window.TOKEN=t||(function(){try{return sessionStorage.getItem('deskT')}catch(_){return null}})()||'';
+  if(t)history.replaceState(null,'','/'+location.hash);})();
+
+const $=s=>document.querySelector(s);
+function el(tag,attrs,...kids){const e=document.createElement(tag);
+  for(const[k,v]of Object.entries(attrs||{})){if(v==null||v===false)continue;
+    if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);
+    else if(k==='html')e.innerHTML=v;else e.setAttribute(k,v===true?'':v);}
+  for(const k of kids.flat()){if(k==null||k===false)continue;e.append(k.nodeType?k:document.createTextNode(String(k)));}
+  return e;}
+async function api(path,body){
+  const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-Desk-Token':TOKEN,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  let j={};try{j=await r.json()}catch(_){}
+  if(!r.ok){const e=new Error(j.error||('Error '+r.status));e.data=j;e.status=r.status;throw e;}
+  return j;}
+const qs=o=>new URLSearchParams(o).toString();
+function toast(msg,ms=2600){const t=el('div',{class:'toast'},msg);document.body.append(t);setTimeout(()=>t.remove(),ms);}
+function fmt(n){return n==null?'—':(+n).toLocaleString('en-IN',{maximumFractionDigits:1});}
+function setCrumbs(parts){const c=$('#crumbs');c.textContent='';
+  parts.forEach((p,i)=>{if(i)c.append(' › ');c.append(p.href?el('a',{href:p.href},p.label):p.label);});}
+function confirmBox(title,text,okLabel,danger){return new Promise(res=>{
+  const m=el('div',{class:'modal'},el('div',{class:'box'},el('h2',{style:'margin-top:0'},title),el('p',{},text),
+    el('div',{style:'display:flex;gap:8px;justify-content:flex-end'},
+      el('button',{onclick:()=>{m.remove();res(false)}},'Cancel'),
+      el('button',{class:danger?'primary':'ok',onclick:()=>{m.remove();res(true)}},okLabel))));
+  document.body.append(m);});}
+
+let ME=null, timers=[];
+function clearTimers(){timers.forEach(clearInterval);timers=[];}
+
+// ── router
+window.addEventListener('hashchange',route);
+async function route(){
+  clearTimers();
+  if(!TOKEN){$('#app').innerHTML='<div class="wrap"><div class="err">Open the link printed by "mains_desk.py ui" (it carries a private key).</div></div>';return;}
+  if(!ME){try{ME=await api('/api/me');$('#who').textContent=(ME.name||'')+(ME.role==='superAdmin'?' · admin':'');}
+    catch(e){$('#app').innerHTML='';$('#app').append(el('div',{class:'wrap'},el('div',{class:'err'},e.message)));return;}}
+  const p=location.hash.replace(/^#\/?/,'').split('/').map(decodeURIComponent);
+  if(p[0]==='c'&&p[2]==='t'&&p[4]==='s')return viewCopy(p[1],p[3],p[5]);
+  if(p[0]==='c'&&p[2]==='t')return viewQueue(p[1],p[3]);
+  if(p[0]==='c')return viewTasks(p[1]);
+  return viewHome();
+}
+const H=(...a)=>'#/'+a.map(encodeURIComponent).join('/');
+function page(...kids){const a=$('#app');a.textContent='';a.append(el('div',{class:'wrap'},...kids));}
+function loading(){page(el('div',{class:'empty'},el('span',{class:'spin'}),' Loading…'));}
+function fail(e){page(el('div',{class:'err'},e.message));}
+
+// ── home: unfinished copies + courses
+async function viewHome(){
+  setCrumbs([{label:'Courses'}]);loading();
+  try{
+    const[drafts,courses]=await Promise.all([api('/api/drafts'),api('/api/courses')]);
+    const open=drafts.filter(d=>d.state==='claimed');
+    const kids=[];
+    if(open.length){kids.push(el('h2',{},'Continue where you stopped'),el('div',{class:'card list'},
+      open.map(d=>el('div',{class:'row',onclick:()=>location.hash=H('c',d.course,'t',d.task,'s',d.student)},
+        el('div',{class:'grow'},el('div',{class:'title'},d.name||d.student),el('div',{class:'sub'},d.task+' · '+d.approved+' of '+d.questions+' approved')),
+        el('span',{class:'chip acc'},'Open')))));}
+    kids.push(el('h2',{},'Courses you evaluate'));
+    kids.push(courses.length?el('div',{class:'card list'},courses.map(c=>el('div',{class:'row',onclick:()=>location.hash=H('c',c.courseId)},
+      el('div',{class:'grow title'},c.title||c.courseId),el('span',{class:'sub'},'›'))))
+      :el('div',{class:'empty card'},'You are not an evaluator on any course yet. Ask the admin to add you.'));
+    page(...kids);
+  }catch(e){fail(e)}
+}
+
+async function viewTasks(c){
+  setCrumbs([{label:'Courses',href:'#/'},{label:c}]);loading();
+  try{
+    const rows=await api('/api/tasks?'+qs({course:c}));
+    const withWork=rows.filter(r=>r.uploaded>0), rest=rows.filter(r=>!r.uploaded);
+    const row=r=>el('div',{class:'row',onclick:()=>location.hash=H('c',c,'t',r.taskId)},
+      el('div',{class:'grow'},el('div',{class:'title'},r.title),el('div',{class:'sub'},r.questions+' questions · '+fmt(r.maxMarks)+' marks')),
+      el('div',{},r.waiting?el('span',{class:'chip warn'},r.waiting+' waiting'):null,r.mine?el('span',{class:'chip acc'},r.mine+' with me'):null,
+        r.others?el('span',{class:'chip'},r.others+' with others'):null,r.returned?el('span',{class:'chip ok'},r.returned+' returned'):null));
+    page(el('h2',{},'Copies uploaded'),withWork.length?el('div',{class:'card list'},withWork.map(row)):el('div',{class:'empty card'},'No answer copies uploaded yet.'),
+      rest.length?el('details',{},el('summary',{class:'sub',style:'margin:14px 0 8px;cursor:pointer'},rest.length+' tests / assignments with no copies yet'),el('div',{class:'card list'},rest.map(row))):null);
+  }catch(e){fail(e)}
+}
+
+async function viewQueue(c,t){
+  setCrumbs([{label:'Courses',href:'#/'},{label:c,href:H('c',c)},{label:t}]);loading();
+  try{
+    const rows=await api('/api/queue?'+qs({course:c,task:t}));
+    const open=async r=>{
+      if(r.lockedBy)return;
+      if(r.status==='returned'&&!await confirmBox('Re-evaluate?',r.name+"'s copy was already returned. Taking it again lets you change the marks.",'Take it'))return;
+      location.hash=H('c',c,'t',t,'s',r.student);};
+    page(el('h2',{},'Answer copies'),rows.length?el('div',{class:'card list'},rows.map(r=>
+      el('div',{class:'row'+(r.lockedBy?' locked':''),onclick:()=>open(r)},
+        el('div',{class:'grow'},el('div',{class:'title'},r.name||r.student),
+          el('div',{class:'sub'},r.pages+' pages'+(r.submittedAt?' · uploaded '+new Date(r.submittedAt).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):''))),
+        r.late?el('span',{class:'chip warn'},'LATE'):null,
+        r.lockedBy?el('span',{class:'chip'},'With '+r.lockedBy):
+        r.status==='claimed'?el('span',{class:'chip acc'},'With me'):
+        r.status==='returned'?el('span',{class:'chip ok'},'Returned'):el('span',{class:'chip warn'},'Waiting'),
+        r.localDraft==='claimed'?el('span',{class:'chip ai'},'Draft on this PC'):null)))
+      :el('div',{class:'empty card'},'No copies uploaded.'));
+  }catch(e){fail(e)}
+}
+
+// ── one copy
+async function viewCopy(c,t,s){
+  setCrumbs([{label:'Courses',href:'#/'},{label:c,href:H('c',c)},{label:t,href:H('c',c,'t',t)},{label:'…'}]);
+  page(el('div',{class:'empty'},el('span',{class:'spin'}),' Taking the copy and downloading the pages… (the first time can take a minute)'));
+  let st;
+  try{st=await api('/api/copy?'+qs({course:c,task:t,student:s})).catch(async e=>{
+        if(e.status===400)return api('/api/open',{course:c,task:t,student:s});throw e;});}
+  catch(e){return fail(e)}
+  Copy.start(c,t,s,st);
+}
+
+const Copy={
+  start(c,t,s,st){
+    Object.assign(this,{c,t,s,st,draft:structuredClone(st.draft),mtime:st.mtime,dirty:false,saveTimer:null,
+      pageN:1,zoom:1,rot:0,openQ:null,job:st.aiJob||null});
+    setCrumbs([{label:'Courses',href:'#/'},{label:c,href:H('c',c)},{label:st.task.title||t,href:H('c',c,'t',t)},{label:st.draft.studentName||s}]);
+    const first=this.draft.questions.find(q=>q.status!=='approved'&&q.status!=='unattempted');
+    this.openQ=first?first.label:null;
+    this.render();
+    timers.push(setInterval(()=>this.poll(),2500));
+    document.onkeydown=e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
+      if(e.key==='ArrowRight'||e.key==='j')this.go(this.pageN+1);
+      if(e.key==='ArrowLeft'||e.key==='k')this.go(this.pageN-1);};
+    if(this.job)this.watchJob(this.job);
+  },
+  nPages(){return this.st.pages.length},
+  img(n){return '/api/page?'+qs({course:this.c,task:this.t,student:this.s,n,t:TOKEN});},
+  pagesOf(){const m={};this.draft.questions.forEach(q=>(q.pages||[]).forEach(p=>(m[p]=m[p]||[]).push(q.label)));return m;},
+  render(){
+    const a=$('#app');a.textContent='';
+    if(!this.nPages()){
+      a.append(el('div',{class:'wrap'},el('div',{class:'err'},'No page images (PyMuPDF is not installed: run "pip install pymupdf" and reopen). You can still open the PDF:'),
+        el('a',{href:'/api/pdf?'+qs({course:this.c,task:this.t,which:'answer',student:this.s,t:TOKEN}),target:'_blank'},'Open answer PDF')));
+    }
+    this.thumbsEl=el('div',{class:'thumbs'});
+    this.imgEl=el('img',{alt:'answer page'});
+    this.stageEl=el('div',{class:'stage'},this.imgEl);
+    this.pageLbl=el('span',{class:'sub'});
+    const pdfLink=(which,label)=>el('a',{class:'sub',href:'/api/pdf?'+qs({course:this.c,task:this.t,which,student:this.s,t:TOKEN}),target:'_blank'},label);
+    const viewer=el('div',{class:'viewer'},
+      el('div',{class:'vbar'},
+        el('button',{class:'sm',onclick:()=>this.go(this.pageN-1)},'‹ Prev'),this.pageLbl,el('button',{class:'sm',onclick:()=>this.go(this.pageN+1)},'Next ›'),
+        el('button',{class:'sm',onclick:()=>this.setZoom(this.zoom/1.2)},'−'),el('button',{class:'sm',onclick:()=>this.setZoom(1)},'Fit'),el('button',{class:'sm',onclick:()=>this.setZoom(this.zoom*1.2)},'+'),
+        el('button',{class:'sm',onclick:()=>{this.rot=(this.rot+90)%360;this.paintPage()}},'⟳'),
+        el('span',{class:'sp'}),
+        this.st.hasQp?pdfLink('qp','Question paper'):null,this.st.hasModel?pdfLink('model','Model answer'):null,pdfLink('answer','Answer PDF')),
+      this.stageEl);
+    this.sideEl=el('div',{class:'side'});
+    a.append(el('div',{class:'copy'},this.thumbsEl,viewer,this.sideEl));
+    this.paintThumbs();this.paintPage();this.paintSide();
+    new ResizeObserver(()=>this.paintPage()).observe(this.stageEl);
+  },
+  paintThumbs(){
+    const m=this.pagesOf();this.thumbsEl.textContent='';
+    for(let n=1;n<=this.nPages();n++){
+      this.thumbsEl.append(el('div',{class:'thumb'+(n===this.pageN?' on':''),onclick:()=>this.go(n)},
+        el('img',{src:this.img(n),loading:'lazy',alt:'page '+n}),el('span',{class:'n'},n),m[n]?el('span',{class:'q'},m[n].join(',')):null));}
+  },
+  go(n){if(n<1||n>this.nPages())return;this.pageN=n;this.paintPage();
+    [...this.thumbsEl.children].forEach((t,i)=>t.classList.toggle('on',i+1===n));
+    this.thumbsEl.children[n-1]?.scrollIntoView({block:'nearest'});},
+  setZoom(z){this.zoom=Math.max(.4,Math.min(4,z));this.paintPage();},
+  paintPage(){
+    if(!this.nPages())return;
+    this.pageLbl.textContent='Page '+this.pageN+' / '+this.nPages();
+    const src=this.img(this.pageN);if(this.imgEl.getAttribute('src')!==src)this.imgEl.src=src;
+    const w=(this.stageEl.clientWidth-24)*this.zoom;
+    this.imgEl.style.width=w+'px';this.imgEl.style.transform='rotate('+this.rot+'deg)';
+  },
+  // ── side panel
+  paintSide(){
+    const sp=this.sideEl, scroll=sp.scrollTop;sp.textContent='';
+    const d=this.draft, task=this.st.task;
+    if(this.banner)sp.append(this.banner);
+    if(this.job)sp.append(el('div',{class:'banner'},el('span',{class:'spin'}),'Claude is drafting '+(this.jobLabels||[]).join(', ')+'… you can keep working on other questions.'));
+    sp.append(el('div',{style:'display:flex;align-items:center;gap:8px;margin:2px 2px 10px'},
+      el('div',{class:'grow'},el('div',{class:'title'},d.studentName||this.s),el('div',{class:'sub'},task.title+(d.late?' · ':''),d.late?el('span',{class:'chip warn'},'LATE'):null)),
+      this.st.claude?el('button',{class:'ai sm',disabled:!!this.job,onclick:()=>this.ai(null),title:'Claude drafts every question not yet approved'},'✦ Draft all with Claude'):null));
+    d.questions.forEach((q,i)=>sp.append(this.qCard(q,i,task.feedbackPoints||[])));
+    const tot=d.total!=null?d.total:this.sum();
+    const probs=this.st.problems||[];
+    sp.append(el('div',{class:'foot'},
+      el('div',{style:'display:flex;align-items:baseline;gap:8px'},el('span',{class:'tot'},fmt(tot)+' / '+fmt(task.maxMarks)),
+        el('span',{class:'sub'},d.total!=null&&d.total!==this.sum()?'(questions add up to '+fmt(this.sum())+')':'total')),
+      el('label',{class:'sub',style:'display:block;margin:10px 0 4px'},'Overall remark for the student'),
+      el('textarea',{rows:3,oninput:e=>{d.remark=e.target.value;this.changed(false)}},d.remark||''),
+      el('label',{class:'sub',style:'display:block;margin:8px 0 4px'},'Different total (leave empty to use the sum)'),
+      el('input',{type:'number',step:'0.5',min:0,max:task.maxMarks,value:d.total??'',style:'width:110px',
+        oninput:e=>{d.total=e.target.value===''?null:+e.target.value;this.changed(false)},onchange:()=>this.paintSide()}),
+      probs.length?el('div',{class:'err',style:'font-size:12.5px'},probs.join('\n')):null,
+      el('div',{class:'qacts',style:'margin-top:12px'},
+        el('button',{onclick:()=>this.save(false)},'Save marks'),
+        el('button',{class:'primary',onclick:()=>this.save(true)},'Save & return to student'),
+        el('span',{class:'grow'}),
+        el('button',{class:'ghost sm',onclick:()=>this.release()},'Give copy back')),
+      this.savedEl=el('div',{class:'saved',style:'margin-top:6px'},this.dirty?'Saving…':'Draft saved on this PC')));
+    sp.scrollTop=scroll;
+  },
+  sum(){return this.draft.questions.reduce((a,q)=>a+(typeof q.mark==='number'?q.mark:0),0)},
+  qCard(q,i,points){
+    const open=this.openQ===q.label, busy=this.job&&(this.jobLabels||[]).includes(q.label);
+    const card=el('div',{class:'qcard'+(open?' open cur':'')});
+    const head=el('div',{class:'qhead',onclick:()=>{this.openQ=open?null:q.label;if(!open&&q.pages&&q.pages.length)this.go(q.pages[0]);this.paintSide();}},
+      el('span',{class:'lab'},q.label),
+      el('span',{class:'grow sub'},(q.pages&&q.pages.length?'p. '+q.pages.join(', '):'pages not set')+(q.ai?' · ':''),q.ai?el('span',{class:'chip ai'},'Claude'):null),
+      busy?el('span',{class:'spin',style:'color:var(--ai)'}):null,
+      el('span',{style:'font-weight:700'},(q.mark==null?'—':fmt(q.mark))+' / '+fmt(q.max)),
+      el('span',{class:'status st-'+(q.status||'todo')},q.status||'todo'));
+    card.append(head);
+    if(!open)return card;
+    const setMark=v=>{if(v===''||v==null){q.mark=null}else{v=Math.round((+v)*2)/2;q.mark=Math.max(0,Math.min(q.max,v));}
+      if(q.status==='todo'||q.status==='unattempted')q.status='drafted';q.ai=false;this.changed(true);};
+    const mk=el('input',{type:'number',step:'0.5',min:0,max:q.max,value:q.mark??'',onchange:e=>setMark(e.target.value)});
+    card.append(el('div',{class:'qbody'},
+      el('div',{style:'display:flex;align-items:center;gap:10px;flex-wrap:wrap'},
+        el('div',{class:'mark'},el('button',{class:'sm',onclick:()=>setMark((q.mark||0)-0.5)},'−'),mk,el('button',{class:'sm',onclick:()=>setMark((q.mark||0)+0.5)},'+'),el('span',{class:'sub'},'/ '+fmt(q.max))),
+        el('button',{class:'sm',title:'Mark the page you are looking at as part of this answer',onclick:()=>{q.pages=q.pages||[];
+          if(!q.pages.includes(this.pageN)){q.pages.push(this.pageN);q.pages.sort((a,b)=>a-b);}else q.pages=q.pages.filter(p=>p!==this.pageN);
+          this.changed(true);this.paintThumbs();}},(q.pages||[]).includes(this.pageN)?'− page '+this.pageN:'+ page '+this.pageN)),
+      el('div',{class:'tags'},points.map(p=>el('span',{class:'tag'+((q.tags||[]).includes(p)?' on':''),onclick:()=>{q.tags=q.tags||[];
+        q.tags=q.tags.includes(p)?q.tags.filter(x=>x!==p):[...q.tags,p];this.changed(true);}},p))),
+      el('textarea',{rows:3,placeholder:'Note for the student: what was good, what was missing',oninput:e=>{q.note=e.target.value;this.changed(false)}},q.note||''),
+      el('div',{class:'qacts'},
+        el('button',{class:'ok sm',onclick:()=>{if(q.mark==null){toast('Give a mark first (or use Not attempted).');return;}
+          q.status='approved';const nx=this.draft.questions[i+1];this.openQ=nx?nx.label:null;if(nx&&nx.pages&&nx.pages.length)this.go(nx.pages[0]);this.changed(true);}},'✓ Approve'),
+        el('button',{class:'sm',onclick:()=>{q.mark=null;q.status='unattempted';this.changed(true);}},'Not attempted'),
+        q.status==='approved'?el('button',{class:'sm',onclick:()=>{q.status='drafted';this.changed(true);}},'Undo approve'):null,
+        el('span',{class:'grow'}),
+        this.st.claude?el('button',{class:'ai sm',disabled:!!this.job||q.status==='approved',onclick:()=>this.ai(q.label)},busy?'Drafting…':'✦ Draft with Claude'):null)));
+    return card;
+  },
+  // ── local save (debounced) + live refresh
+  changed(repaint){this.dirty=true;if(this.savedEl)this.savedEl.textContent='Saving…';
+    clearTimeout(this.saveTimer);this.saveTimer=setTimeout(()=>this.flush(),600);if(repaint){this.paintSide();this.paintThumbs();}},
+  async flush(){
+    if(!this.dirty)return;
+    try{const r=await api('/api/draft',{course:this.c,task:this.t,student:this.s,draft:this.draft,baseMtime:this.mtime});
+      this.mtime=r.mtime;this.dirty=false;this.st.problems=r.problems;
+      if(this.savedEl)this.savedEl.textContent='Draft saved on this PC';
+    }catch(e){
+      if(e.data&&e.data.conflict){this.showBanner('The draft was changed by Claude. Your last edit was not saved.',true);}
+      else toast(e.message,5000);
+    }},
+  async poll(){
+    try{const r=await api('/api/mtime?'+qs({course:this.c,task:this.t,student:this.s}));
+      if(r.mtime&&Math.abs(r.mtime-this.mtime)>1e-6&&!this.dirty)await this.reload();
+      else if(r.mtime&&Math.abs(r.mtime-this.mtime)>1e-6&&this.dirty)this.showBanner('Claude changed the draft while you were typing.',true);
+    }catch(_){}},
+  async reload(msg){
+    const st=await api('/api/copy?'+qs({course:this.c,task:this.t,student:this.s}));
+    this.st=st;this.draft=structuredClone(st.draft);this.mtime=st.mtime;this.dirty=false;this.banner=null;
+    this.paintSide();this.paintThumbs();if(msg)toast(msg);},
+  showBanner(text,withReload){this.banner=el('div',{class:'banner warn'},el('span',{class:'grow'},text),
+    withReload?el('button',{class:'sm',onclick:()=>this.reload('Reloaded')},'Reload'):null);this.paintSide();},
+  // ── Claude (headless)
+  async ai(label){
+    await this.flush();
+    try{const j=await api('/api/ai',{course:this.c,task:this.t,student:this.s,label});this.watchJob(j.id,j.labels);}
+    catch(e){toast(e.message,5000)}},
+  watchJob(id,labels){
+    this.job=id;this.jobLabels=labels||this.jobLabels||[];this.paintSide();
+    const tm=setInterval(async()=>{
+      let j;try{j=await api('/api/job?'+qs({id}))}catch(_){return}
+      if(j.labels)this.jobLabels=j.labels;
+      if(j.state==='done'||j.state==='error'||j.state==='unknown'){
+        clearInterval(tm);timers=timers.filter(x=>x!==tm);this.job=null;
+        if(j.state==='done'){await this.reload();toast((j.changed&&j.changed.length?'Claude drafted '+j.changed.join(', '):'Claude finished — nothing changed')+'. Check and approve.',4500);}
+        else{this.paintSide();if(j.state==='error')this.showBanner('Claude: '+(j.error||'failed')+(j.log?'\n'+j.log.slice(-400):''),false);}
+      }},3000);
+    timers.push(tm);},
+  // ── server actions
+  async save(ret){
+    await this.flush();
+    if(ret&&!await confirmBox('Return to the student?',(this.draft.studentName||'The student')+' will see the marks and notes now and get a notification. This cannot be taken back without re-evaluating.','Return now',true))return;
+    try{const r=await api('/api/save',{course:this.c,task:this.t,student:this.s,return:ret});
+      toast(ret?'Returned ✓ ('+fmt(r.total)+' / '+fmt(r.maxMarks)+')':'Saved ✓ ('+fmt(r.total)+' / '+fmt(r.maxMarks)+') — still with you',3500);
+      if(ret)location.hash=H('c',this.c,'t',this.t);
+    }catch(e){toast(e.message+(e.data&&e.data.problems?'\n'+e.data.problems.join('\n'):''),7000)}},
+  async release(){
+    if(!await confirmBox('Give this copy back?','Another evaluator can take it. Your draft stays on this PC.','Give back'))return;
+    try{await api('/api/release',{course:this.c,task:this.t,student:this.s});toast('Given back');location.hash=H('c',this.c,'t',this.t);}
+    catch(e){toast(e.message,5000)}},
+};
+
+route();
+</script>
+</body>
+</html>

@@ -29,7 +29,7 @@ Commands (run with -h for details):
   fetch C T S          batch C T --count N      check C T S
   save C T S [--return]    release C T S    release-unfinished
   upload-evaluated C T S FILE.pdf   drafts   clean [--returned]
-  pref [mode whole|byq|sameq]       install   selftest
+  pref [mode whole|byq|sameq]       install   ui   selftest
 
 Needs Python 3.9+. PyMuPDF (pip install pymupdf) renders the pages to images;
 without it Claude reads answer.pdf directly.
@@ -725,6 +725,12 @@ def cmd_install(a) -> None:
                   "Open Claude Code anywhere and type /evaluate-mains"]})
 
 
+def cmd_ui(a) -> None:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import desk_ui
+    desk_ui.serve(port=a.port, open_browser=not a.no_browser)
+
+
 # ── Self test (offline) ──────────────────────────────────────────────────────
 
 def cmd_selftest(a) -> None:
@@ -799,6 +805,9 @@ def main(argv=None) -> int:
     p.add_argument("key", nargs="?")
     p.add_argument("value", nargs="?")
     add("install", cmd_install, help="copy the skill into ~/.claude/skills/evaluate-mains")
+    p = add("ui", cmd_ui, help="open the marking screen in the browser (this PC only)")
+    p.add_argument("--port", type=int, default=0)
+    p.add_argument("--no-browser", action="store_true")
     add("selftest", cmd_selftest, help="offline checks")
 
     a = ap.parse_args(argv)

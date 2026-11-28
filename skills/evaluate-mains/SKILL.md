@@ -1,7 +1,7 @@
 ---
 name: evaluate-mains
 description: Mark KPSC Mains course answer copies (AdaptIQ) on the teacher's own Claude subscription — list the teacher's queue, download a copy, read the handwritten pages, draft marks + feedback per question, and save/return only after the teacher approves. Use when the teacher types /evaluate-mains or asks to evaluate / mark Mains answer copies.
-argument-hint: "[whole | byq | sameq]"
+argument-hint: "[ui | whole | byq | sameq]"
 ---
 
 # Mains Desk Evaluator
@@ -41,6 +41,18 @@ table; errors start with `ERROR:` — show them to the teacher in plain words.
 3. `courses` → `tasks <course>` → show a short table (title, to mark, claimed by you).
    Let the teacher pick the task. If there is one course / one task, just confirm it.
 4. `queue <course> <task>` → show students (name, pages, LATE flag).
+
+## Marking screen (browser)
+
+If the skill was called with `ui`, or the teacher asks for "the screen" / "marking page":
+start it in the background with the Bash tool (`run_in_background: true`):
+`python "<skill folder>/mains_desk.py" ui` — it prints a JSON line with the `url` and opens the
+browser. Tell the teacher: "The marking screen is open in your browser. Keep this window open."
+On the screen the teacher picks copies, sees the pages, edits marks / points / notes, approves,
+saves and returns, and can press **Draft with Claude** (Claude Code runs headless on their own
+subscription and fills only the questions asked for). Every change goes to the same `draft.json`,
+so you can also keep drafting in this chat — the screen refreshes by itself. When you write a
+draft while the screen is open, say "Updated — see the screen" instead of printing the table.
 
 ## Choose the marking mode
 
