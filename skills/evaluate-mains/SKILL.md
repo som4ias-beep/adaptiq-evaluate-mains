@@ -101,6 +101,34 @@ admin uploaded one, `pageImages` (p001.jpg …), and the `draft` path.
   Students number answers in the margin; if an answer is out of order, follow the number.
 - A question the student did not attempt: `"mark": null, "status": "unattempted"`.
 
+## Marking key and teacher corrections
+
+`fetch` / `batch` may also return:
+
+- `markingKey` (key.json): one entry per question, built from the Topper IAS KPSC notes —
+  `demand` (what the question really asks), `mustHave` and `goodToHave` points, `facts`
+  (checked facts with the notes chapter in `ref`), `karnataka` points, `mistakes` (common
+  wrong facts / misreadings) and `bands` (what a ~30%, ~45%, ~60% answer contains).
+  Read the entry before you mark that question, and use it like this:
+  - **Facts**: a student's fact that contradicts `facts` is wrong — cross it (`pen` cross,
+    name the correct fact in the note). A fact the key does not list is not wrong for that
+    reason; judge it yourself, and if you are not sure, use a `query` mark, never a cross.
+  - **Coverage**: missing `mustHave` points lower the mark the most; `goodToHave` points and
+    Karnataka examples lift an answer toward the higher band.
+  - A relevant, correct point that is **not** in the key still earns credit. The key is a guide,
+    not the only right answer; the directive and the marking guide below still decide the mark.
+  - Name a missing `mustHave` point in the note (e.g. "Missing: Article 371J and the HK region").
+  - The key is for evaluators only — never copy it into a note, remark or report beyond naming
+    a missing point or correcting a fact.
+- `teacherCorrections` (calib.json): on earlier copies of this task, the teachers' final marks
+  and notes next to Claude's drafts. If teachers lowered (or raised) Claude's marks on a question,
+  mark that question the way they did, and write notes in the style the teachers kept.
+
+**Right after you finish drafting** a copy (all questions in whole-copy mode, or each question in
+the other modes), before showing it to the teacher, run `snap <course> <task> <student>`. It keeps
+your draft so the teacher's changes are recorded when the copy is sent, and the next drafts learn
+from them. Never run `snap --force` after the teacher has changed anything.
+
 ## Marking guide (UPSC / KPSC Mains standard)
 
 For each question, judge against what the question **asks** (directive word: discuss,
@@ -128,6 +156,17 @@ Per question write:
 - `tags` — 1–4 points from `feedbackPoints`, copied exactly
 - `note` — 1–3 specific sentences: what was good, what was missing (name the missing
   dimension / example / Article). Not generic praise.
+
+- `pen` — red-pen marks on the student's own pages, like an examiner marking by hand
+  (the student sees them in the marked copy). Positions are fractions of the page image
+  (`y` = height of the line from the top, 0–1; `x` optional):
+  `{"page":6,"kind":"tick","y":0.42}` beside a good point (2–5 per answer) ·
+  `{"kind":"cross"}` wrong point · `{"kind":"query"}` vague/doubtful ·
+  `{"kind":"note","text":"Turks, not Huns"}` margin note ≤ 6 words ·
+  `{"kind":"bracket","y":0.80,"y2":0.95,"text":"not asked"}` irrelevant passage ·
+  `{"kind":"end","y":0.93,"text":"How far? Weigh other drivers."}` one comment under the answer, ≤ 15 words.
+  Look at the image to put each mark beside the right line; never mark printed text.
+  The marks circle ("4/10") is added automatically.
 
 Overall `remark` (2–4 sentences): main strength, the one or two things that would
 raise the score most next time. `total` — leave `null` (the sum is used) unless the

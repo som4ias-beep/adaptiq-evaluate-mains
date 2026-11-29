@@ -79,12 +79,26 @@ and the overall remark is written. Open it with
 press **✓ Approve & send to student** (or say *"send"* in chat). The student then receives the final
 report as their evaluated copy, with the marks, notes and a notification.
 
+## Marking key from the Topper IAS notes (new in 1.5)
+
+For papers that have one, the desk downloads a **marking key** built from the Topper IAS KPSC notes:
+for each question, what it asks, the points an answer must cover, checked facts (with the notes
+chapter), Karnataka examples, common mistakes and what a 30% / 45% / 60% answer contains. Claude
+marks against it: a fact that contradicts the notes gets a red cross, and a correct point that is
+not in the key still earns credit. Only evaluators can download the key. Students never see it.
+
+**Claude learns from your changes.** When you send a copy, the marks and notes you changed from
+Claude's draft are kept (without the student's name). The next drafts for that paper follow the
+way the teachers marked.
+
+The red-pen marks (ticks, crosses, margin notes) that Claude puts on the student's pages are also new in 1.5.
+
 ## Updates
 
 Updates arrive automatically. To get one at once, type `/plugin marketplace update adaptiq`.
 
 ## Privacy
 
-- Never share the `AdaptIQ_Desk\.session.json` file. It is your sign-in.
+- Never share the marking key (`key.json`) or `AdaptIQ_Desk\.session.json` (your sign-in).
 - Don't copy students' answers anywhere else. Run `clean --returned` (Claude offers it)
   to delete the files of copies you have returned.

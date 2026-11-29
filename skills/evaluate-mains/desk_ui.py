@@ -32,6 +32,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import mains_desk as md
+import desk_annotate
 
 HERE = Path(__file__).resolve().parent
 HTML = HERE / "desk_ui.html"
@@ -98,7 +99,8 @@ def _clean_draft(incoming: dict, current: dict, info: dict) -> dict:
         pages = [int(x) for x in (q.get("pages") or []) if str(x).isdigit()][:60]
         st = q.get("status") if q.get("status") in STATUSES else cur.get("status", "todo")
         out_qs.append({**cur, "mark": m, "tags": [str(x) for x in (q.get("tags") or [])][:15],
-                       "note": str(q.get("note") or "")[:1000], "status": st, "pages": pages})
+                       "note": str(q.get("note") or "")[:1000], "status": st, "pages": pages,
+                       "pen": desk_annotate.clean_pen(q.get("pen") if "pen" in q else cur.get("pen"), 999)})
     total = incoming.get("total")
     if total in ("", None):
         total = None
@@ -148,6 +150,7 @@ def _ai_prompt(info: dict, draft: dict, sd: Path, labels: list[str]) -> str:
 First read the marking rules: the sections "Hard rules", "Reading a copy" and "Marking guide (UPSC / KPSC Mains standard)" in {SKILL}.
 Question paper: {td / 'qp.pdf'}{' · Model answer (a guide, not the only right answer): ' + str(td / 'model.pdf') if (td / 'model.pdf').exists() else ''}
 Task details (questions, max marks, feedbackPoints): {td / 'task.json'}
+{_guide_lines(td)}
 {page_line}
 Student: {draft.get('studentName') or draft.get('student')}{' (LATE submission — do not change marks for that)' if draft.get('late') else ''}
 
@@ -155,10 +158,30 @@ Draft ONLY these questions: {which}.
 Write your work by editing ONE file: {sd / 'ai_work.json'} (same format as a draft.json). For each of those questions set
 "pages" (page numbers that hold the answer — usually filled already; correct them if wrong), "mark" (whole or half, never above "max"), "tags" (1–4 points copied EXACTLY
 from feedbackPoints in task.json), "note" (1–3 specific sentences in the language the student wrote in) and "status": "drafted".
+Also add "pen": red-pen marks on the student's pages, like an examiner marking the copy by hand
+(positions are fractions of the page image: y = height of that line from the top, 0–1):
+  {{"page": N, "kind": "tick", "y": 0.42}}  beside a correct, relevant point (2–5 per answer)
+  {{"page": N, "kind": "cross", "y": 0.55}}  beside a factually wrong point
+  {{"page": N, "kind": "query", "y": 0.61}}  beside a vague or doubtful point
+  {{"page": N, "kind": "note", "y": 0.50, "text": "Turks, not Huns"}}  short margin note, at most 6 words
+  {{"page": N, "kind": "bracket", "y": 0.80, "y2": 0.95, "text": "not asked"}}  over an irrelevant passage
+  {{"page": N, "kind": "end", "y": 0.93, "text": "How far? Weigh other drivers."}}  one comment just below the end of the answer, at most 15 words
+Look at the page image to place each mark beside the right line; only use the pages of that answer.
+Do not mark printed text. The marks circle is added automatically.
 If the student did not attempt it: "mark": null, "status": "unattempted". If part is unreadable, say so in the note and mark only what you can read.
 {'Also write "remark" (2–4 sentences for the whole copy, using every question in the file: main strength + the one or two things that would raise the score most).' if _completes(draft, labels) else 'Do not change "remark".'}
 Do not change any other question, do not edit any other file, do not run commands, do not save or return anything.
 When done, reply with one short line per question: label, mark / max."""
+
+
+def _guide_lines(td: Path) -> str:
+    lines = []
+    if (td / "key.json").exists():
+        lines.append(f"Marking key from the Topper IAS KPSC notes: {td / 'key.json'} — read the entry for each question you draft "
+                     "and follow the section \"Marking key and teacher corrections\" in the skill file.")
+    if (td / "calib.json").exists():
+        lines.append(f"Teacher corrections on earlier copies of this task: {td / 'calib.json'} — mark the way the teachers did.")
+    return chr(10).join(lines)
 
 
 def _merge_ai(c: str, t: str, s: str, labels: list[str], whole: bool) -> list[str]:
@@ -177,8 +200,10 @@ def _merge_ai(c: str, t: str, s: str, labels: list[str], whole: bool) -> list[st
             continue
         cand = {**q, "mark": n.get("mark"), "tags": list(n.get("tags") or []), "note": str(n.get("note") or ""),
                 "pages": [int(x) for x in (n.get("pages") or []) if isinstance(x, (int, float))],
+                "pen": desk_annotate.clean_pen(n.get("pen"), 999),
                 "status": "unattempted" if n.get("status") == "unattempted" else "drafted",
-                "ai": True}
+                "ai": True,
+                "aiDraft": {"mark": n.get("mark"), "tags": list(n.get("tags") or []), "note": str(n.get("note") or "")}}
         q.update(cand)
         changed.append(q["label"])
     if str(work.get("remark") or "").strip() and not str(live.get("remark") or "").strip():
@@ -358,6 +383,11 @@ class H(BaseHTTPRequestHandler):
                 if not hits:
                     return self._json({"error": "No report yet — press Preview report."}, 404)
                 return self._file(hits[0], "application/pdf")
+            if u.path == "/api/markedpage":
+                c, t, s = _ids(q, "course", "task", "student")
+                n = int(q.get("n", "1"))
+                draft = md._read_json(_student_dir(c, t, s) / "draft.json") or {}
+                return self._send(200, desk_annotate.marked_jpeg(_student_dir(c, t, s), draft, n), "image/jpeg")
             if u.path == "/api/job":
                 job = _jobs.get(q.get("id", ""))
                 return self._json(job or {"state": "unknown"})

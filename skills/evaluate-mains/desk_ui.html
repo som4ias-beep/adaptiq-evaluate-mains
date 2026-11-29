@@ -244,7 +244,7 @@ async function viewCopy(c,t,s){
 const Copy={
   start(c,t,s,st){
     Object.assign(this,{c,t,s,st,draft:structuredClone(st.draft),mtime:st.mtime,dirty:false,saveTimer:null,
-      pageN:1,zoom:1,rot:0,openQ:null,job:st.aiJob||null});
+      pageN:1,zoom:1,rot:0,openQ:null,job:st.aiJob||null,showMarks:true,tool:null,noteText:''});
     setCrumbs([{label:'Courses',href:'#/'},{label:c,href:H('c',c)},{label:st.task.title||t,href:H('c',c,'t',t)},{label:st.draft.studentName||s}]);
     const first=this.draft.questions.find(q=>q.status!=='approved'&&q.status!=='unattempted');
     this.openQ=first?first.label:null;
@@ -265,7 +265,7 @@ const Copy={
         el('a',{href:'/api/pdf?'+qs({course:this.c,task:this.t,which:'answer',student:this.s,t:TOKEN}),target:'_blank'},'Open answer PDF')));
     }
     this.thumbsEl=el('div',{class:'thumbs'});
-    this.imgEl=el('img',{alt:'answer page'});
+    this.imgEl=el('img',{alt:'answer page',onclick:e=>this.penClick(e)});
     this.stageEl=el('div',{class:'stage'},this.imgEl);
     this.pageLbl=el('span',{class:'sub'});
     const pdfLink=(which,label)=>el('a',{class:'sub',href:'/api/pdf?'+qs({course:this.c,task:this.t,which,student:this.s,t:TOKEN}),target:'_blank'},label);
@@ -274,12 +274,14 @@ const Copy={
         el('button',{class:'sm',onclick:()=>this.go(this.pageN-1)},'‹ Prev'),this.pageLbl,el('button',{class:'sm',onclick:()=>this.go(this.pageN+1)},'Next ›'),
         el('button',{class:'sm',onclick:()=>this.setZoom(this.zoom/1.2)},'−'),el('button',{class:'sm',onclick:()=>this.setZoom(1)},'Fit'),el('button',{class:'sm',onclick:()=>this.setZoom(this.zoom*1.2)},'+'),
         el('button',{class:'sm',onclick:()=>{this.rot=(this.rot+90)%360;this.paintPage()}},'⟳'),
+        this.marksBtn=el('button',{class:'sm',title:'Show the red-pen marks the student will see',onclick:()=>{this.showMarks=!this.showMarks;this.paintPage();this.paintTools();}},''),
+        this.toolsEl=el('span',{style:'display:inline-flex;gap:4px;align-items:center'}),
         el('span',{class:'sp'}),
         this.st.hasQp?pdfLink('qp','Question paper'):null,this.st.hasModel?pdfLink('model','Model answer'):null,pdfLink('answer','Answer PDF')),
       this.stageEl);
     this.sideEl=el('div',{class:'side'});
     a.append(el('div',{class:'copy'},this.thumbsEl,viewer,this.sideEl));
-    this.paintThumbs();this.paintPage();this.paintSide();
+    this.paintThumbs();this.paintPage();this.paintSide();this.paintTools();
     new ResizeObserver(()=>this.paintPage()).observe(this.stageEl);
   },
   paintThumbs(){
@@ -295,10 +297,38 @@ const Copy={
   paintPage(){
     if(!this.nPages())return;
     this.pageLbl.textContent='Page '+this.pageN+' / '+this.nPages();
-    const src=this.img(this.pageN);if(this.imgEl.getAttribute('src')!==src)this.imgEl.src=src;
+    const src=this.showMarks?'/api/markedpage?'+qs({course:this.c,task:this.t,student:this.s,n:this.pageN,t:TOKEN,v:this.mtime}):this.img(this.pageN);
+    if(this.imgEl.getAttribute('src')!==src)this.imgEl.src=src;
+    this.imgEl.style.cursor=this.tool?'crosshair':'default';
     const w=(this.stageEl.clientWidth-24)*this.zoom;
     this.imgEl.style.width=w+'px';this.imgEl.style.transform='rotate('+this.rot+'deg)';
   },
+  // ── red pen
+  paintTools(){
+    if(!this.marksBtn)return;
+    this.marksBtn.textContent=this.showMarks?'Red marks: on':'Red marks: off';
+    this.marksBtn.className='sm'+(this.showMarks?' primary':'');
+    const T=this.toolsEl;T.textContent='';
+    const tb=(k,l,tip)=>el('button',{class:'sm'+(this.tool===k?' primary':''),title:tip,onclick:()=>{this.tool=this.tool===k?null:k;if(this.tool)this.showMarks=true;this.paintTools();this.paintPage();}},l);
+    T.append(el('span',{class:'sub'},'Pen:'),tb('tick','✓','Click on a line to tick it'),tb('cross','✗','Click on a wrong point'),
+      tb('query','?','Click on a doubtful point'),tb('note','Note','Type the note, then click where it goes'));
+    if(this.tool==='note')T.append(el('input',{placeholder:'note (≤ 6 words)',value:this.noteText,style:'width:140px;padding:3px 6px',oninput:e=>this.noteText=e.target.value}));
+    if(this.tool)T.append(el('span',{class:'sub'},'→ click on the page ('+(this.openQ||'open a question first')+')'));
+  },
+  penClick(e){
+    if(!this.tool)return;
+    if(this.rot){toast('Turn the page back (⟳) to place marks.');return;}
+    const q=this.draft.questions.find(x=>x.label===this.openQ);
+    if(!q){toast('Open the question the mark belongs to first.');return;}
+    const r=this.imgEl.getBoundingClientRect();
+    const x=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)), y=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
+    const m={page:this.pageN,kind:this.tool,y:+y.toFixed(3),x:+x.toFixed(3)};
+    if(this.tool==='note'){if(!this.noteText.trim()){toast('Type the note first.');return;}m.text=this.noteText.trim();}
+    q.pen=q.pen||[];q.pen.push(m);
+    if(!(q.pages||[]).includes(this.pageN)){q.pages=[...(q.pages||[]),this.pageN].sort((a,b)=>a-b);}
+    this.changed(true);
+  },
+  penLabel(m){return {tick:'✓',cross:'✗',query:'?',note:'note',bracket:'bracket',end:'end comment'}[m.kind]||m.kind;},
   // ── side panel
   paintSide(){
     const sp=this.sideEl, scroll=sp.scrollTop;sp.textContent='';
@@ -358,6 +388,10 @@ const Copy={
       el('div',{class:'tags'},points.map(p=>el('span',{class:'tag'+((q.tags||[]).includes(p)?' on':''),onclick:()=>{q.tags=q.tags||[];
         q.tags=q.tags.includes(p)?q.tags.filter(x=>x!==p):[...q.tags,p];this.changed(true);}},p))),
       el('textarea',{rows:3,placeholder:'Note for the student: what was good, what was missing',oninput:e=>{q.note=e.target.value;this.changed(false)}},q.note||''),
+      el('div',{class:'sub',style:'margin-top:6px'},'Red marks on the copy: '+((q.pen||[]).length||'none')+((q.pen||[]).length?'':' — use the Pen tools above the page')),
+      el('div',{class:'tags'},(q.pen||[]).map((m,k)=>el('span',{class:'tag',title:'Go to page '+m.page,style:'cursor:pointer',
+        onclick:()=>this.go(m.page)},'p.'+m.page+' '+this.penLabel(m)+(m.text?' “'+m.text+'”':'')+' ',
+        el('b',{style:'color:var(--bad);margin-left:2px',title:'Delete this mark',onclick:ev=>{ev.stopPropagation();q.pen.splice(k,1);this.changed(true);}},'✕')))),
       el('div',{class:'qacts'},
         el('button',{class:'ok sm',onclick:()=>{if(q.mark==null){toast('Give a mark first (or use Not attempted).');return;}
           q.status='approved';const nx=this.draft.questions[i+1];this.openQ=nx?nx.label:null;if(nx&&nx.pages&&nx.pages.length)this.go(nx.pages[0]);this.changed(true);}},'✓ Approve'),
@@ -373,7 +407,7 @@ const Copy={
   async flush(){
     if(!this.dirty)return;
     try{const r=await api('/api/draft',{course:this.c,task:this.t,student:this.s,draft:this.draft,baseMtime:this.mtime});
-      this.mtime=r.mtime;this.dirty=false;this.st.problems=r.problems;
+      this.mtime=r.mtime;this.dirty=false;this.st.problems=r.problems;if(this.showMarks)this.paintPage();
       if(this.savedEl)this.savedEl.textContent='Draft saved on this PC';
     }catch(e){
       if(e.data&&e.data.conflict){this.showBanner('The draft was changed by Claude. Your last edit was not saved.',true);}
@@ -387,7 +421,7 @@ const Copy={
   async reload(msg){
     const st=await api('/api/copy?'+qs({course:this.c,task:this.t,student:this.s}));
     this.st=st;this.draft=structuredClone(st.draft);this.mtime=st.mtime;this.dirty=false;this.banner=null;
-    this.paintSide();this.paintThumbs();if(msg)toast(msg);},
+    this.paintSide();this.paintThumbs();this.paintPage();if(msg)toast(msg);},
   showBanner(text,withReload){this.banner=el('div',{class:'banner warn'},el('span',{class:'grow'},text),
     withReload?el('button',{class:'sm',onclick:()=>this.reload('Reloaded')},'Reload'):null);this.paintSide();},
   // ── Claude (headless)

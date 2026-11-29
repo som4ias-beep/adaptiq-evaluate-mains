@@ -27,7 +27,7 @@ Local data (answer copies are private): ~/AdaptIQ_Desk/
 Commands (run with -h for details):
   login --email E      whoami      courses      tasks C      queue C T [--all]
   fetch C T S          batch C T --count N      check C T S
-  save C T S [--return]    report C T S     send C T S
+  snap C T S          save C T S [--return]    report C T S     send C T S
   release C T S    release-unfinished
   upload-evaluated C T S FILE.pdf   drafts   clean [--returned]
   pref [mode whole|byq|sameq]       install   ui   selftest
@@ -287,6 +287,13 @@ def _worker_json(path: str, payload: dict) -> dict:
 
 
 def _worker_pdf(c: str, t: str, what: str, student: str | None = None) -> bytes:
+    raw = _worker_file(c, t, what, student)
+    if not raw.startswith(b"%PDF"):
+        raise DeskError("The server did not send a PDF.")
+    return raw
+
+
+def _worker_file(c: str, t: str, what: str, student: str | None = None) -> bytes:
     tok, _ = _id_token()
     payload = {"courseId": c, "taskId": t, "what": what}
     if student:
@@ -296,8 +303,6 @@ def _worker_pdf(c: str, t: str, what: str, student: str | None = None) -> bytes:
                          timeout=300)
     if code != 200:
         raise DeskError(_err_text(raw, code))
-    if not raw.startswith(b"%PDF"):
-        raise DeskError("The server did not send a PDF.")
     return raw
 
 
@@ -423,7 +428,99 @@ def _ensure_task_files(c: str, t: str) -> dict:
             (td / "model.pdf").write_bytes(_worker_pdf(c, t, "model"))
         except DeskError:
             pass
+    _refresh_key(c, t, task)
+    _refresh_calib(c, t)
     return info
+
+
+# ── Marking key (from the course notes) + teacher corrections ───────────────
+# key.json   — per question: must-have / good-to-have points, facts with the
+#              notes chapter they come from, common mistakes, mark bands.
+#              Admin uploads it; only evaluators can download it.
+# calib.json — earlier copies of this task where a teacher changed Claude's
+#              draft before sending: Claude's mark/note next to the teacher's.
+
+def _refresh_key(c: str, t: str, task: dict) -> None:
+    td = _task_dir(c, t)
+    kp, stamp_p = td / "key.json", td / ".key_src"
+    src = task.get("markingKey")
+    if not src:
+        return
+    if kp.exists() and stamp_p.exists() and stamp_p.read_text(encoding="utf-8") == src:
+        return
+    try:
+        data = json.loads(_worker_file(c, t, "key").decode("utf-8"))
+        _write_json(kp, data)
+        stamp_p.write_text(src, encoding="utf-8")
+    except (DeskError, ValueError, UnicodeDecodeError):
+        pass  # drafting still works without a key
+
+
+def _refresh_calib(c: str, t: str) -> None:
+    cp = _task_dir(c, t) / "calib.json"
+    try:
+        items = _worker_json("/mains/calib", {"courseId": c, "taskId": t, "action": "list"}).get("items") or []
+    except (DeskError, ValueError):
+        return
+    by: dict[str, list] = {}
+    for it in items:
+        a, f = it.get("ai") or {}, it.get("final") or {}
+        if not _num_ok(a.get("mark")) or not _num_ok(f.get("mark")):
+            continue
+        by.setdefault(it.get("label", "?"), []).append(
+            {"max": it.get("max"), "claude": a.get("mark"), "teacher": f.get("mark"),
+             "claudeNote": a.get("note", ""), "teacherNote": f.get("note", ""),
+             "teacherTags": f.get("tags") or []})
+    summary = {}
+    for label, rows in by.items():
+        shift = sum(r["teacher"] - r["claude"] for r in rows) / len(rows)
+        summary[label] = {"copies": len(rows), "averageChange": round(shift, 2),
+                          "changed": sum(1 for r in rows if r["teacher"] != r["claude"]
+                                         or r["teacherNote"] != r["claudeNote"]),
+                          "examples": rows[:8]}
+    if summary:
+        _write_json(cp, {"note": "Teachers' final marks next to Claude's drafts on earlier copies of this task. "
+                                 "averageChange < 0 means teachers gave less than Claude. Follow the teachers.",
+                         "byQuestion": summary})
+    elif cp.exists():
+        cp.unlink()
+
+
+def _guides(c: str, t: str) -> dict:
+    td = _task_dir(c, t)
+    return {"markingKey": str(td / "key.json") if (td / "key.json").exists() else None,
+            "teacherCorrections": str(td / "calib.json") if (td / "calib.json").exists() else None}
+
+
+def snap_ai(draft: dict, force: bool = False) -> list[str]:
+    """Keeps Claude's own draft of each question (aiDraft) so the teacher's
+    later changes can be recorded when the copy is sent."""
+    done = []
+    for q in draft.get("questions") or []:
+        if q.get("status") not in ("drafted", "unattempted"):
+            continue
+        if q.get("aiDraft") and not force:
+            continue
+        q["aiDraft"] = {"mark": q.get("mark"), "tags": list(q.get("tags") or []), "note": q.get("note") or ""}
+        done.append(q["label"])
+    return done
+
+
+def record_calib(c: str, t: str, s: str, draft: dict) -> int:
+    items = []
+    for q in draft.get("questions") or []:
+        a = q.get("aiDraft")
+        if not isinstance(a, dict):
+            continue
+        items.append({"label": q["label"], "max": q.get("max"), "ai": a,
+                      "final": {"mark": q.get("mark"), "tags": list(q.get("tags") or []), "note": q.get("note") or ""}})
+    if not items:
+        return 0
+    try:
+        _worker_json("/mains/calib", {"courseId": c, "taskId": t, "action": "add", "student": s, "items": items})
+        return len(items)
+    except DeskError:
+        return 0
 
 
 def _render_pages(pdf: Path, dest: Path) -> list[str]:
@@ -721,7 +818,7 @@ def _fetch_one(c: str, t: str, s: str, me: dict, info: dict, claim: bool = True)
         mapped = _auto_map(_task_dir(c, t), sd, draft, len(pages))
         if mapped:
             _write_json(draft_p, draft)
-    text_pages = sorted(int(k) for k, v in ocr.items() if v.get("textOk"))
+    text_pages = sorted(int(k) for k, v in ocr.items() if k.isdigit() and isinstance(v, dict) and v.get("textOk"))
     return {
         "student": s, "name": sub.get("studentName", ""), "late": bool(sub.get("late")),
         "pages": n, "pageImages": pages, "answerPdf": str(ans), "draft": str(draft_p),
@@ -741,6 +838,7 @@ def cmd_fetch(a) -> None:
     out({"task": {k: info[k] for k in ("title", "kind", "questions", "maxMarks", "feedbackPoints")},
          "questionPaper": str(td / "qp.pdf") if (td / "qp.pdf").exists() else None,
          "modelAnswer": str(td / "model.pdf") if (td / "model.pdf").exists() else None,
+         **_guides(a.course, a.task),
          "warning": info.get("qpWarning"), **one})
 
 
@@ -759,6 +857,8 @@ def cmd_batch(a) -> None:
     td = _task_dir(a.course, a.task)
     out({"task": {k: info[k] for k in ("title", "kind", "questions", "maxMarks", "feedbackPoints")},
          "questionPaper": str(td / "qp.pdf") if (td / "qp.pdf").exists() else None,
+         "modelAnswer": str(td / "model.pdf") if (td / "model.pdf").exists() else None,
+         **_guides(a.course, a.task),
          "copies": got, "errors": errors})
 
 
@@ -891,8 +991,9 @@ def send_copy(c: str, t: str, s: str) -> dict:
     draft["savedAt"] = time.strftime("%Y-%m-%d %H:%M")
     draft["reportPdf"] = str(pdf)
     _write_json(dp, draft)
+    learned = record_calib(c, t, s, draft)  # best effort — never blocks a send
     return {"ok": True, "student": draft.get("studentName"), "total": p["total"], "maxMarks": info["maxMarks"],
-            "returned": True, "reportPdf": str(pdf),
+            "returned": True, "reportPdf": str(pdf), "teacherCorrectionsRecorded": learned,
             "message": "Sent — the student gets the evaluation PDF, marks and notes, and a notification."}
 
 
@@ -925,6 +1026,14 @@ def cmd_save(a) -> None:
          "returned": bool(a.return_),
          "message": ("Returned — the student gets a notification." if a.return_
                      else "Saved. The copy stays claimed by you; return it later with --return or in the app.")})
+
+
+def cmd_snap(a) -> None:
+    _, draft, dp = _load(a.course, a.task, a.student)
+    done = snap_ai(draft, force=a.force)
+    _write_json(dp, draft)
+    out({"ok": True, "kept": done,
+         "message": "Claude's draft kept for these questions; the teacher's changes are recorded when the copy is sent."})
 
 
 def cmd_release(a) -> None:
@@ -1068,6 +1177,11 @@ def cmd_selftest(a) -> None:
     assert any("more than the paper total" in x for x in validate_draft(over, info)[0])
     assert not_approved({"questions": [{"label": "Q1", "status": "approved"}, {"label": "Q2", "status": "drafted"},
                                        {"label": "Q3", "status": "unattempted"}]}) == ["Q2"]
+    d = {"questions": [{"label": "Q1", "max": 10, "mark": 6, "tags": ["t"], "note": "ai", "status": "drafted"},
+                       {"label": "Q2", "max": 10, "mark": None, "tags": [], "note": "", "status": "todo"}]}
+    assert snap_ai(d) == ["Q1"] and snap_ai(d) == []
+    d["questions"][0].update(mark=4, note="teacher")
+    assert d["questions"][0]["aiDraft"] == {"mark": 6, "tags": ["t"], "note": "ai"}
     print("selftest OK")
 
 
@@ -1104,6 +1218,9 @@ def main(argv=None) -> int:
         help="DRAFT evaluation report PDF for the teacher to check (sends nothing)")
     add("send", cmd_send, "course", "task", "student",
         help="every question approved → final report PDF → evaluated copy → return (teacher said so)")
+    p = add("snap", cmd_snap, "course", "task", "student",
+            help="keep Claude's draft (run right after drafting, before the teacher edits)")
+    p.add_argument("--force", action="store_true", help="overwrite an earlier kept draft")
     add("release", cmd_release, "course", "task", "student", help="give a claimed copy back")
     add("release-unfinished", cmd_release_unfinished, help="give back every copy claimed here and not saved")
     add("upload-evaluated", cmd_upload_evaluated, "course", "task", "student", "file",

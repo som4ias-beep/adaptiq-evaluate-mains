@@ -174,9 +174,9 @@ table.sum tr.tot td { background-color: %(soft_blue)s; font-weight: bold; color:
        "soft_saffron": SOFT_SAFFRON}
 
 
-def _blocks(info: dict, draft: dict, crops: dict, answers: dict, final: bool, evaluator: str) -> list[str]:
-    """HTML blocks, each placed whole on a page: header + score card, then per
-    question (band + question + review) and its answer-page rows, then the remark."""
+def _blocks(info: dict, draft: dict, crops: dict, final: bool, evaluator: str) -> tuple[list[str], list[str]]:
+    """(Part A blocks: header, score card, table, overall remark;
+        Part C blocks: one per question — band, question as printed, review)."""
     qs = draft.get("questions") or []
     total = draft.get("total")
     summed = sum(q["mark"] for q in qs if isinstance(q.get("mark"), (int, float)))
@@ -216,7 +216,11 @@ def _blocks(info: dict, draft: dict, crops: dict, answers: dict, final: bool, ev
     h.append(f"<tr class='tot'><td>TOTAL</td><td>{_fmt(mx)}</td><td>{_fmt(total)}</td><td>{pct}</td><td></td></tr></table>")
     if total != summed:
         h.append(f"<p class='legend'>(The questions add up to {_fmt(summed)}; the evaluator set the total.)</p>")
-    blocks = ["\n".join(h)]
+    h.append("<p class='legend'><b>In this report:</b> A — summary and overall remark · "
+             "B — your answer copy marked by the evaluator (✓ good point · ✗ wrong · ? unclear) · "
+             "C — question-by-question review.</p>")
+    a_blocks = ["\n".join(h)]
+    c_blocks = ["<p class='title'>PART C · QUESTION-BY-QUESTION REVIEW</p><p class='titlebar2'>&nbsp;</p>"]
 
     for q in qs:
         un = q.get("status") == "unattempted"
@@ -241,23 +245,10 @@ def _blocks(info: dict, draft: dict, crops: dict, answers: dict, final: bool, ev
             if note:
                 h.append(f"<p class='note'><span class='notehead'>Note:</span> {_kn(note)}</p>")
             h.append("</div>")
-        blocks.append("\n".join(h))
-        pgs = [p for p in (q.get("pages") or []) if p in answers]
-        if pgs:
-            for k in range(0, len(pgs), 2):
-                row = pgs[k:k + 2]
-                cells = []
-                for n in row:
-                    fn, w, hgt = answers[n]
-                    wpt = 245
-                    cells.append(f"<td style='width:50%;text-align:center;vertical-align:top'>"
-                                 f"<img class='pageimg' src='{fn}' width='{wpt}' height='{round(wpt * hgt / w)}'/>"
-                                 f"<p class='cap'>Your answer · page {n}</p></td>")
-                if len(cells) == 1:
-                    cells.append("<td style='width:50%'></td>")
-                head = (f"<p class='sec'>Your answer — {_esc(q['label'])} (pages {', '.join(str(p) for p in pgs)})</p>"
-                        if k == 0 else "")
-                blocks.append(head + "<table style='width:100%'><tr>" + "".join(cells) + "</tr></table>")
+        if q.get("pages"):
+            h.append(f"<p class='legend'>Your answer: page{'s' if len(q['pages']) > 1 else ''} "
+                     f"{', '.join(str(p) for p in q['pages'])} of the marked copy (Part B).</p>")
+        c_blocks.append("\n".join(h))
 
     h = []
     if (draft.get("remark") or "").strip():
@@ -272,8 +263,8 @@ def _blocks(info: dict, draft: dict, crops: dict, answers: dict, final: bool, ev
     else:
         h.append("<p class='draftnote'>DRAFT — for the evaluator to check. "
                  "Not sent to the student until the evaluator approves.</p>")
-    blocks.append("\n".join(h))
-    return blocks
+    a_blocks.append("\n".join(h))  # the overall remark sits with the summary (Part A)
+    return a_blocks, c_blocks
 
 
 # ── build ────────────────────────────────────────────────────────────────────
@@ -287,9 +278,13 @@ def build(sd: Path, info: dict, draft: dict, final: bool, evaluator: str = "") -
         if src.exists() and (not dst.exists() or dst.stat().st_size != src.stat().st_size):
             dst.write_bytes(src.read_bytes())
     crops = question_crops(sd.parent / "qp.pdf", [q["label"] for q in draft["questions"]], work)
-    all_pages = [p for q in draft["questions"] for p in (q.get("pages") or [])]
-    answers = answer_images(sd, all_pages, work)
-    blocks = _blocks(info, draft, crops, answers, final, evaluator)
+    a_blocks, c_blocks = _blocks(info, draft, crops, final, evaluator)
+    sys_path = str(HERE)
+    import sys
+    if sys_path not in sys.path:
+        sys.path.insert(0, sys_path)
+    import desk_annotate
+    marked = desk_annotate.marked_pages(sd, draft)  # {page: one-page doc with red marks}
     name = re.sub(r"[^A-Za-z0-9]+", "_", (draft.get("studentName") or draft.get("student") or "student")).strip("_")
     title = re.sub(r"[^A-Za-z0-9]+", "_", info.get("taskId") or "task").strip("_")
     out = sd / f"{name}_{title}_evaluation{'' if final else '_DRAFT'}.pdf"
@@ -301,18 +296,33 @@ def build(sd: Path, info: dict, draft: dict, final: bool, evaluator: str = "") -
     left, right, top, bottom, gap = 40, a4.width - 40, 52, a4.height - 46, 6
     scratch = fitz.open()
     doc = fitz.open()
-    page, y = None, top
-    for b in blocks:
-        sp = scratch.new_page(width=a4.width, height=4000)
-        spare, _ = sp.insert_htmlbox(fitz.Rect(left, 0, right, 4000), b, css=CSS, archive=arch)
-        h = 4000 - spare
-        if page is None or (y + h > bottom and y > top):
-            page, y = doc.new_page(width=a4.width, height=a4.height), top
-        # only a block taller than a whole page (very long notes) may shrink
-        page.insert_htmlbox(fitz.Rect(left, y, right, min(bottom, y + h + 2)), b, css=CSS, archive=arch,
-                            scale_low=0 if h > bottom - top else 1)
-        y += h + gap
+
+    def flow(blocks):
+        page, y = None, top
+        for b in blocks:
+            sp = scratch.new_page(width=a4.width, height=4000)
+            spare, _ = sp.insert_htmlbox(fitz.Rect(left, 0, right, 4000), b, css=CSS, archive=arch)
+            h = 4000 - spare
+            if page is None or (y + h > bottom and y > top):
+                page, y = doc.new_page(width=a4.width, height=a4.height), top
+            # only a block taller than a whole page (very long notes) may shrink
+            page.insert_htmlbox(fitz.Rect(left, y, right, min(bottom, y + h + 2)), b, css=CSS, archive=arch,
+                                scale_low=0 if h > bottom - top else 1)
+            y += h + gap
+
+    flow(a_blocks)                                   # Part A — summary + overall remark
+    first_b = len(doc)
+    for n in sorted(marked):                         # Part B — the marked answer copy, full pages
+        pg = doc.new_page(width=a4.width, height=a4.height)
+        if n == min(marked):
+            pg.insert_htmlbox(fitz.Rect(left, top - 6, right, top + 22),
+                              "<p class='sec' style='margin:0'>PART B · YOUR ANSWER COPY, MARKED BY THE EVALUATOR</p>",
+                              css=CSS, archive=arch)
+        box = fitz.Rect(left, top + (22 if n == min(marked) else 0), right, bottom)
+        pg.show_pdf_page(box, marked[n], 0, keep_proportion=True)
+    flow(c_blocks)                                   # Part C — question-by-question review
     scratch.close()
+    _ = first_b
 
     # Running head / foot, watermark, DRAFT stamp.
     wm = ASSETS / "logo_wm.png"
