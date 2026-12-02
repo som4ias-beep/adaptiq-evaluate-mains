@@ -324,7 +324,8 @@ def _sync(c: str, t: str, s: str, state: str | None = None) -> None:
         payload = {
             "courseId": c, "taskId": t, "student": s, "action": "save", "engine": "plugin",
             "state": state or st, "problems": problems[:20],
-            "draft": {"questions": [{k: q.get(k) for k in ("label", "mark", "tags", "note", "status", "pages")}
+            "draft": {"questions": [{**{k: q.get(k) for k in ("label", "mark", "tags", "note", "status", "pages")},
+                                     "ai": q.get("aiDraft")}
                                     for q in draft.get("questions") or []],
                       "remark": draft.get("remark") or "", "total": draft.get("total")},
         }
