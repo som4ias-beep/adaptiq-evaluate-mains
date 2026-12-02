@@ -70,6 +70,9 @@ def _copy_state(c: str, t: str, s: str) -> dict:
     draft = md._read_json(dp)
     if not info or not draft:
         raise md.DeskError("This copy is not on this PC yet — open it from the queue.")
+    if not draft.get("viewedAt"):  # the bulk screen's Approve needs the copy opened here first
+        draft["viewedAt"] = time.strftime("%Y-%m-%d %H:%M")
+        md._write_json(dp, draft)
     pages = sorted(p.name for p in (sd / "pages").glob("p*.jpg")) if (sd / "pages").exists() else []
     problems, p = md.validate_draft(draft, info, require_all=False)
     key = f"{c}/{t}/{s}"
@@ -133,7 +136,7 @@ def _completes(draft: dict, labels: list[str]) -> bool:
     return all(q.get("status") in ("drafted", "approved", "unattempted") for q in rest)
 
 
-def _ai_prompt(info: dict, draft: dict, sd: Path, labels: list[str]) -> str:
+def _ai_prompt(info: dict, draft: dict, sd: Path, labels: list[str], extra: str = "") -> str:
     td = sd.parent
     pages = sorted((sd / "pages").glob("p*.jpg"))
     page_line = (f"Page images: {sd / 'pages'} (p001.jpg … p{len(pages):03d}.jpg)." if pages
@@ -171,7 +174,7 @@ Do not mark printed text. The marks circle is added automatically.
 If the student did not attempt it: "mark": null, "status": "unattempted". If part is unreadable, say so in the note and mark only what you can read.
 {'Also write "remark" (2–4 sentences for the whole copy, using every question in the file: main strength + the one or two things that would raise the score most).' if _completes(draft, labels) else 'Do not change "remark".'}
 Do not change any other question, do not edit any other file, do not run commands, do not save or return anything.
-When done, reply with one short line per question: label, mark / max."""
+When done, reply with one short line per question: label, mark / max.{(chr(10) + chr(10) + extra) if extra else ""}"""
 
 
 def _guide_lines(td: Path) -> str:
@@ -213,7 +216,7 @@ def _merge_ai(c: str, t: str, s: str, labels: list[str], whole: bool) -> list[st
     return changed if not probs else changed + [f"(check: {p})" for p in probs]
 
 
-def _run_ai(job_id: str, c: str, t: str, s: str, labels: list[str], whole: bool) -> None:
+def _run_ai(job_id: str, c: str, t: str, s: str, labels: list[str], whole: bool, extra: str = "") -> None:
     job = _jobs[job_id]
     key = f"{c}/{t}/{s}"
     sd = _student_dir(c, t, s)
@@ -222,7 +225,7 @@ def _run_ai(job_id: str, c: str, t: str, s: str, labels: list[str], whole: bool)
         draft = md._read_json(sd / "draft.json")
         md._write_json(sd / "ai_work.json", draft)
         exe = _claude_exe()
-        cmd = [exe, "-p", _ai_prompt(info, draft, sd, labels),
+        cmd = [exe, "-p", _ai_prompt(info, draft, sd, labels, extra),
                "--permission-mode", "acceptEdits",
                "--allowedTools", "Read", "Edit",
                "--disallowedTools", "Bash", "Write", "WebFetch", "WebSearch", "Task", "NotebookEdit",
@@ -255,6 +258,210 @@ def _run_ai(job_id: str, c: str, t: str, s: str, labels: list[str], whole: bool)
         with _lock:
             _busy.pop(key, None)
         job["finished"] = time.time()
+
+
+# ── Bulk evaluate (v1.6.0) ───────────────────────────────────────────────────
+# Pick many copies → each is taken, downloaded and drafted by Claude (the same
+# headless run as "Draft with Claude"), N at a time → automatic checks, up to
+# MAX_RETRIES re-drafts of the questions that failed → "drafted" or "flagged".
+# The teacher opens each copy, then approves it; only fully approved copies
+# with an overall remark can be sent (send_copy enforces that again).
+# Every state change is copied to the server (/mains/draft) so the admin and the
+# web tab see progress; that copy is best effort and never blocks marking.
+
+BULK_MAX_CONC = 3
+MAX_RETRIES = 2
+LIVE_STATES = ("queued", "opening", "drafting", "retrying", "sending", "error", "paused")
+_bulk: dict[str, dict] = {}       # "c/t" -> {"rows": {s: row}, "pending": [s], "running": int, "conc": int}
+_sync_state: dict[str, str] = {}  # "c/t" -> "" (ok) | why the server copy is unavailable
+
+
+def _bulk_checks(draft: dict, info: dict) -> tuple[list[str], list[str]]:
+    """(problems, labels worth re-drafting). A missing overall remark is a problem
+    for the teacher, not a reason to re-run Claude."""
+    problems, _ = md.validate_draft(draft, info, require_all=True)
+    qs_ = draft.get("questions") or []
+    by_label = {q["label"]: q for q in qs_}
+    retry: list[str] = []
+    for q in qs_:
+        st, lab = q.get("status"), q["label"]
+        if st in ("approved", "unattempted"):
+            continue
+        if st == "todo" or q.get("mark") is None:
+            retry.append(lab)
+            continue
+        if not str(q.get("note") or "").strip():
+            problems.append(f"{lab}: no feedback note.")
+            retry.append(lab)
+        if not [x for x in (q.get("tags") or []) if str(x).strip()]:
+            problems.append(f"{lab}: no feedback point ticked.")
+            retry.append(lab)
+    for p in problems:  # mark range / half marks / unknown feedback points
+        q = by_label.get(p.split(":", 1)[0])
+        if q and q.get("status") not in ("approved", "unattempted"):
+            retry.append(q["label"])
+    if not str(draft.get("remark") or "").strip():
+        problems.append("No overall remark yet (write it before sending).")
+    return list(dict.fromkeys(problems)), list(dict.fromkeys(retry))
+
+
+def _draft_state(draft: dict, info: dict) -> tuple[str, list[str]]:
+    if draft.get("state") == "returned":
+        return "returned", []
+    problems, retry = _bulk_checks(draft, info)
+    if not md.not_approved(draft):
+        return "approved", problems
+    if any(q.get("status") == "todo" for q in draft.get("questions") or []):
+        return "drafting", problems
+    return ("flagged" if retry else "drafted"), problems
+
+
+def _sync(c: str, t: str, s: str, state: str | None = None) -> None:
+    """Copy the local draft to the server (best effort)."""
+    try:
+        info, draft, _ = md._load(c, t, s)
+        st, problems = _draft_state(draft, info)
+        payload = {
+            "courseId": c, "taskId": t, "student": s, "action": "save", "engine": "plugin",
+            "state": state or st, "problems": problems[:20],
+            "draft": {"questions": [{k: q.get(k) for k in ("label", "mark", "tags", "note", "status", "pages")}
+                                    for q in draft.get("questions") or []],
+                      "remark": draft.get("remark") or "", "total": draft.get("total")},
+        }
+        md._worker_json("/mains/draft", payload)
+        _sync_state[f"{c}/{t}"] = ""
+    except Exception as e:  # noqa: BLE001 — the server copy must never stop marking
+        msg = str(e)
+        _sync_state[f"{c}/{t}"] = ("The server copy of drafts is not switched on yet (drafts stay on this PC)."
+                                   if "not found" in msg.lower() or "404" in msg
+                                   else f"Server copy failed: {msg[:160]}")
+
+
+def _sync_bg(c: str, t: str, s: str, state: str | None = None) -> None:
+    threading.Thread(target=_sync, args=(c, t, s, state), daemon=True).start()
+
+
+def _ai_once(c: str, t: str, s: str, labels: list[str], extra: str = "") -> dict:
+    key = f"{c}/{t}/{s}"
+    with _lock:
+        if key in _busy:
+            raise md.DeskError("Claude is already drafting this copy (marking screen).")
+        jid = uuid.uuid4().hex[:12]
+        _jobs[jid] = {"id": jid, "state": "starting", "labels": labels, "key": key, "started": time.time(), "bulk": True}
+        _busy[key] = jid
+    _run_ai(jid, c, t, s, labels, False, extra)
+    return _jobs[jid]
+
+
+def _bulk_one(bk: str, c: str, t: str, s: str) -> None:
+    B = _bulk[bk]
+    row = B["rows"][s]
+    row.update(state="opening", error=None, problems=[], retries=0, started=time.time())
+    try:
+        info = B["info"]  # task files are refreshed once per Start, never by two threads at once
+        got = md._fetch_one(c, t, s, B["me"], info, claim=True)
+        row["name"] = got.get("name") or row.get("name")
+        _, draft, _ = md._load(c, t, s)
+        labels = [q["label"] for q in draft["questions"] if q.get("status") == "todo"]
+        if labels:
+            row["state"] = "drafting"
+            _sync(c, t, s, "drafting")
+            job = _ai_once(c, t, s, labels)
+            if job.get("state") == "error":
+                raise md.DeskError(job.get("error") or "Claude stopped with an error.")
+        for attempt in range(1, MAX_RETRIES + 1):
+            info, draft, _ = md._load(c, t, s)
+            problems, retry = _bulk_checks(draft, info)
+            if not retry:
+                break
+            row.update(state="retrying", retries=attempt, problems=problems)
+            hint = ("An earlier draft of these questions failed the automatic checks:\n- "
+                    + "\n- ".join(p for p in problems if p.split(":", 1)[0] in retry)
+                    + "\nFix exactly these points: a mark (whole or half, 0 to max) unless the question was not "
+                      "attempted, 1–4 feedback points copied exactly from feedbackPoints, and a specific note.")
+            job = _ai_once(c, t, s, retry, hint)
+            if job.get("state") == "error":
+                raise md.DeskError(job.get("error") or "Claude stopped with an error.")
+        info, draft, _ = md._load(c, t, s)
+        st, problems = _draft_state(draft, info)
+        row.update(state=st, problems=problems)
+        _sync(c, t, s)
+    except Exception as e:  # noqa: BLE001
+        msg = str(e)
+        row.update(state="error", error=msg)
+        if "usage limit" in msg.lower():  # stop the queue; the rest waits for the teacher
+            with _lock:
+                for p in B["pending"]:
+                    B["rows"][p].update(state="paused", error="Claude usage limit reached — press Draft again later.")
+                B["pending"].clear()
+    finally:
+        row["finished"] = time.time()
+        with _lock:
+            B["running"] -= 1
+        _bulk_pump(bk)
+
+
+def _bulk_pump(bk: str) -> None:
+    B = _bulk[bk]
+    c, t = bk.split("/")
+    while True:
+        with _lock:
+            if not B["pending"] or B["running"] >= B["conc"]:
+                return
+            s = B["pending"].pop(0)
+            B["running"] += 1
+        threading.Thread(target=_bulk_one, args=(bk, c, t, s), daemon=True).start()
+
+
+def _bulk_status(c: str, t: str) -> dict:
+    bk = f"{c}/{t}"
+    B = _bulk.get(bk) or {"rows": {}, "pending": [], "running": 0, "conc": 0}
+    td = md._task_dir(c, t)
+    info = md._read_json(td / "task.json")
+    rows: dict[str, dict] = {}
+    for sd in (td.iterdir() if td.exists() else []):
+        d = md._read_json(sd / "draft.json") if sd.is_dir() else None
+        if not d or not info:
+            continue
+        st, problems = _draft_state(d, info)
+        if d.get("state") == "released":
+            st = "released"
+        qs_ = d.get("questions") or []
+        p = md.validate_draft(d, info, require_all=False)[1]
+        rows[sd.name] = {"student": sd.name, "name": d.get("studentName") or sd.name, "state": st,
+                         "problems": problems, "total": p["total"], "sum": p["_sum"], "maxMarks": info.get("maxMarks"),
+                         "questions": len(qs_), "decided": len(qs_) - len(md.not_approved(d)),
+                         "viewed": bool(d.get("viewedAt")), "remark": bool(str(d.get("remark") or "").strip()),
+                         "late": bool(d.get("late"))}
+    for s, r in list(B["rows"].items()):
+        if r.get("state") in LIVE_STATES or s not in rows:
+            base = rows.get(s, {"student": s, "name": r.get("name") or s, "problems": [], "questions": 0, "decided": 0})
+            rows[s] = {**base, "state": r.get("state"), "error": r.get("error"), "retries": r.get("retries", 0),
+                       "problems": r.get("problems") or base.get("problems") or []}
+    return {"rows": list(rows.values()), "running": B["running"], "pending": len(B["pending"]),
+            "conc": B["conc"] or 2, "maxConc": BULK_MAX_CONC, "claude": bool(_claude_exe()),
+            "sync": _sync_state.get(bk)}
+
+
+def _bulk_send(bk: str, c: str, t: str, students: list[str]) -> None:
+    B = _bulk[bk]
+    for s in students:
+        row = B["rows"].setdefault(s, {"student": s})
+        row.update(state="sending", error=None)
+        try:
+            md.send_copy(c, t, s)
+            row["state"] = "returned"
+            _sync(c, t, s, "returned")
+        except Exception as e:  # noqa: BLE001
+            row.update(state="error", error=str(e))
+
+
+def _bulk_get(c: str, t: str) -> dict:
+    bk = f"{c}/{t}"
+    with _lock:
+        if bk not in _bulk:
+            _bulk[bk] = {"rows": {}, "pending": [], "running": 0, "conc": 2, "me": None}
+        return _bulk[bk]
 
 
 # ── HTTP ─────────────────────────────────────────────────────────────────────
@@ -391,6 +598,9 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/job":
                 job = _jobs.get(q.get("id", ""))
                 return self._json(job or {"state": "unknown"})
+            if u.path == "/api/bulk/status":
+                c, t = _ids(q, "course", "task")
+                return self._json(_bulk_status(c, t))
             if u.path == "/api/drafts":
                 rows = []
                 for dp, d in md._local_drafts():
@@ -431,6 +641,7 @@ class H(BaseHTTPRequestHandler):
                                                 "Reload to see it.", "conflict": True}, 409)
                 new = _clean_draft(b.get("draft") or {}, cur, info)
                 md._write_json(dp, new)
+                _sync_bg(c, t, s)
                 probs, p = md.validate_draft(new, info, require_all=False)
                 return self._json({"ok": True, "mtime": dp.stat().st_mtime, "problems": probs,
                                    "total": p["total"], "sum": p["_sum"]})
@@ -441,7 +652,81 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "problems": probs, "notApproved": md.not_approved(draft)})
             if u.path == "/api/send" or (u.path == "/api/save" and b.get("return")):
                 c, t, s = _ids(b, "course", "task", "student")
-                return self._json(md.send_copy(c, t, s))
+                res = md.send_copy(c, t, s)
+                _sync_bg(c, t, s, "returned")
+                return self._json(res)
+            if u.path == "/api/bulk/start":
+                c, t = _ids(b, "course", "task")
+                if not _claude_exe():
+                    raise md.DeskError("Claude Code was not found on this PC.")
+                students = [str(x) for x in (b.get("students") or [])][:200]
+                if not students or not all(ID_RE.match(x) for x in students):
+                    raise md.DeskError("Pick at least one copy.")
+                B = _bulk_get(c, t)
+                if B.get("me") is None:
+                    B["me"] = md._me()
+                if not B["running"]:  # nothing in flight → safe to refresh paper, key and corrections
+                    B["info"] = md._ensure_task_files(c, t)
+                elif not B.get("info"):
+                    raise md.DeskError("Still starting — try again in a moment.")
+                try:
+                    B["conc"] = max(1, min(BULK_MAX_CONC, int(b.get("conc") or B["conc"] or 2)))
+                except (TypeError, ValueError):
+                    B["conc"] = 2
+                added = 0
+                with _lock:
+                    for x in students:
+                        r = B["rows"].get(x)
+                        if (r and r.get("state") in ("queued", "opening", "drafting", "retrying", "sending")) or f"{c}/{t}/{x}" in _busy:
+                            continue
+                        B["rows"][x] = {"student": x, "state": "queued", "name": (r or {}).get("name")}
+                        B["pending"].append(x)
+                        added += 1
+                _bulk_pump(f"{c}/{t}")
+                return self._json({"ok": True, "added": added, **_bulk_status(c, t)})
+            if u.path == "/api/bulk/stop":
+                c, t = _ids(b, "course", "task")
+                B = _bulk_get(c, t)
+                with _lock:
+                    for x in B["pending"]:
+                        B["rows"][x].update(state="paused", error="Stopped before drafting.")
+                    n = len(B["pending"])
+                    B["pending"].clear()
+                return self._json({"ok": True, "stopped": n})
+            if u.path == "/api/bulk/approve":
+                c, t, s = _ids(b, "course", "task", "student")
+                if f"{c}/{t}/{s}" in _busy:
+                    raise md.DeskError("Claude is still drafting this copy.")
+                info, draft, dp = md._load(c, t, s)
+                if not draft.get("viewedAt"):
+                    raise md.DeskError("Open the copy and check Claude's marks before approving it.")
+                if any(q.get("status") == "todo" for q in draft["questions"]):
+                    raise md.DeskError("Some questions are not drafted yet — open the copy and finish them.")
+                problems, retry = _bulk_checks(draft, info)
+                if retry:
+                    raise md.DeskError("Fix these in the copy first:\n- " + "\n- ".join(
+                        x for x in problems if not x.startswith("No overall remark")))
+                for qq in draft["questions"]:
+                    if qq.get("status") == "drafted":
+                        qq["status"] = "approved"
+                md._write_json(dp, draft)
+                _sync_bg(c, t, s, "approved")
+                return self._json({"ok": True, "remark": bool(str(draft.get("remark") or "").strip())})
+            if u.path == "/api/bulk/send":
+                c, t = _ids(b, "course", "task")
+                students = [str(x) for x in (b.get("students") or [])][:200]
+                if not students or not all(ID_RE.match(x) for x in students):
+                    raise md.DeskError("Pick at least one approved copy.")
+                ready = []
+                for x in students:
+                    _info, d, _ = md._load(c, t, x)
+                    if md.not_approved(d) or not str(d.get("remark") or "").strip():
+                        raise md.DeskError(f"{d.get('studentName') or x}: not every question is approved, or the "
+                                           "overall remark is missing. Nothing was sent.")
+                    ready.append(x)
+                B = _bulk_get(c, t)
+                threading.Thread(target=_bulk_send, args=(f"{c}/{t}", c, t, ready), daemon=True).start()
+                return self._json({"ok": True, "sending": len(ready)})
             if u.path == "/api/save":
                 c, t, s = _ids(b, "course", "task", "student")
                 info, draft, dp = md._load(c, t, s)

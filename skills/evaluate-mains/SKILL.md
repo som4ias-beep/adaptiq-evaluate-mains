@@ -1,7 +1,7 @@
 ---
 name: evaluate-mains
 description: Mark KPSC Mains course answer copies (AdaptIQ) on the teacher's own Claude subscription — list the teacher's queue, download a copy, read the handwritten pages, draft marks + feedback per question, and save/return only after the teacher approves. Use when the teacher types /evaluate-mains or asks to evaluate / mark Mains answer copies.
-argument-hint: "[ui | whole | byq | sameq]"
+argument-hint: "[ui | bulk | whole | byq | sameq]"
 ---
 
 # Mains Desk Evaluator
@@ -59,6 +59,17 @@ saves and returns, and can press **Draft with Claude** (Claude Code runs headles
 subscription and fills only the questions asked for). Every change goes to the same `draft.json`,
 so you can also keep drafting in this chat — the screen refreshes by itself. When you write a
 draft while the screen is open, say "Updated — see the screen" instead of printing the table.
+
+**Bulk evaluate** (new in 1.6): on a test's copy list the teacher presses **⚡ Bulk evaluate…**
+(or asks for "bulk" — open the screen and tell them where the button is). They tick copies or
+"Next 10 waiting", choose 1–3 at a time and press **Draft with Claude**. Each copy is taken,
+downloaded and drafted headless; automatic checks (mark 0–max in whole/half marks, a feedback
+point and a note per question, total = sum) re-draft only the failing questions, at most twice,
+then the copy is **Drafted** or **Flagged**. **Approve** on that screen works only after the teacher
+has opened the copy, and only fully approved copies with an overall remark can be sent. If
+Claude's usage limit is reached, the rest of the queue pauses. Drafts are also copied to the
+server (evaluators and admin only; students never see them). Do not start bulk drafting yourself
+from the chat: the teacher starts it on the screen.
 
 ## Choose the marking mode
 

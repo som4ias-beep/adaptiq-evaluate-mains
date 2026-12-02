@@ -165,6 +165,7 @@ async function route(){
   if(!ME){try{ME=await api('/api/me');$('#who').textContent=(ME.name||'')+(ME.role==='superAdmin'?' · admin':'');}
     catch(e){$('#app').innerHTML='';$('#app').append(el('div',{class:'wrap'},el('div',{class:'err'},e.message)));return;}}
   const p=location.hash.replace(/^#\/?/,'').split('/').map(decodeURIComponent);
+  if(p[0]==='c'&&p[2]==='t'&&p[4]==='bulk')return viewBulk(p[1],p[3]);
   if(p[0]==='c'&&p[2]==='t'&&p[4]==='s')return viewCopy(p[1],p[3],p[5]);
   if(p[0]==='c'&&p[2]==='t')return viewQueue(p[1],p[3]);
   if(p[0]==='c')return viewTasks(p[1]);
@@ -217,7 +218,9 @@ async function viewQueue(c,t){
       if(r.lockedBy)return;
       if(r.status==='returned'&&!await confirmBox('Re-evaluate?',r.name+"'s copy was already returned. Taking it again lets you change the marks.",'Take it'))return;
       location.hash=H('c',c,'t',t,'s',r.student);};
-    page(el('h2',{},'Answer copies'),rows.length?el('div',{class:'card list'},rows.map(r=>
+    page(el('div',{style:'display:flex;align-items:center;gap:10px'},el('h2',{style:'flex:1'},'Answer copies'),
+        rows.length?el('button',{class:'ai',onclick:()=>location.hash=H('c',c,'t',t,'bulk')},'⚡ Bulk evaluate…'):null),
+      rows.length?el('div',{class:'card list'},rows.map(r=>
       el('div',{class:'row'+(r.lockedBy?' locked':''),onclick:()=>open(r)},
         el('div',{class:'grow'},el('div',{class:'title'},r.name||r.student),
           el('div',{class:'sub'},r.pages+' pages'+(r.submittedAt?' · uploaded '+new Date(r.submittedAt).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'}):''))),
@@ -228,6 +231,102 @@ async function viewQueue(c,t){
         r.localDraft==='claimed'?el('span',{class:'chip ai'},'Draft on this PC'):null)))
       :el('div',{class:'empty card'},'No copies uploaded.'));
   }catch(e){fail(e)}
+}
+
+// ── bulk evaluate: many copies → Claude drafts → checks → teacher approves → send
+const BULK={sel:new Set(),conc:2,key:''};
+const BSTATE={queued:['Queued',''],opening:['Downloading…','acc'],drafting:['Claude drafting…','ai'],
+  retrying:['Re-drafting — checks failed','ai'],drafted:['Drafted — check it','warn'],flagged:['Flagged — needs you','bad'],
+  approved:['Approved','ok'],sending:['Sending…','acc'],returned:['Sent','ok'],error:['Error','bad'],
+  paused:['Paused',''],released:['Given back','']};
+const BUSY=new Set(['queued','opening','drafting','retrying','sending']);
+async function viewBulk(c,t){
+  setCrumbs([{label:'Courses',href:'#/'},{label:c,href:H('c',c)},{label:t,href:H('c',c,'t',t)},{label:'Bulk evaluate'}]);
+  if(BULK.key!==c+'/'+t){BULK.sel=new Set();BULK.key=c+'/'+t;}
+  loading();
+  let queue=[],st={rows:[]},busyBtn=false;
+  const merged=()=>{
+    const m=new Map();
+    queue.forEach(q=>m.set(q.student,{student:q.student,name:q.name,pages:q.pages,late:q.late,lockedBy:q.lockedBy,status:q.status,state:null}));
+    (st.rows||[]).forEach(r=>{const q=m.get(r.student)||{lockedBy:null};m.set(r.student,{...q,...r,late:!!(q.late||r.late),name:r.name&&r.name!==r.student?r.name:(q.name||r.name)});});
+    return[...m.values()];};
+  const canPick=r=>!r.lockedBy&&!BUSY.has(r.state)&&!['approved','returned'].includes(r.state);
+  async function load(){
+    try{[queue,st]=await Promise.all([api('/api/queue?'+qs({course:c,task:t})),api('/api/bulk/status?'+qs({course:c,task:t}))]);
+      if(!BULK.concSet)BULK.conc=st.conc||2;paint();}
+    catch(e){fail(e)}}
+  async function start(list){
+    if(!list.length)return toast('Tick at least one copy.');
+    if(!await confirmBox('Draft '+list.length+' cop'+(list.length===1?'y':'ies')+' with Claude?',
+      'Each copy is taken by you (other teachers cannot open it), downloaded to this PC and drafted by Claude on your own plan, '+BULK.conc+' at a time. Nothing goes to students until you approve and send.','Start drafting'))return;
+    try{const r=await api('/api/bulk/start',{course:c,task:t,students:list,conc:BULK.conc});
+      toast(r.added+' cop'+(r.added===1?'y':'ies')+' queued');BULK.sel.clear();st=r;paint();}
+    catch(e){toast(e.message,6000)}}
+  async function approve(r){
+    try{const j=await api('/api/bulk/approve',{course:c,task:t,student:r.student});
+      toast(j.remark?'Approved ✓ '+(r.name||''):'Approved ✓ — now write the overall remark (Open) before sending',4500);load();}
+    catch(e){toast(e.message,7000)}}
+  async function send(list,names){
+    if(!await confirmBox('Send '+list.length+' cop'+(list.length===1?'y':'ies')+'?',
+      names.join(', ')+' will each get the Topper IAS evaluation report PDF, marks and notes, with a notification.','Approve & send',true))return;
+    try{await api('/api/bulk/send',{course:c,task:t,students:list});toast('Sending…');load();}
+    catch(e){toast(e.message,7000)}}
+  function paint(){
+    const rows=merged();
+    rows.sort((a,b)=>(a.state?0:1)-(b.state?0:1)||String(a.name).localeCompare(String(b.name)));
+    const pickable=rows.filter(canPick);
+    [...BULK.sel].forEach(s=>{if(!pickable.some(r=>r.student===s))BULK.sel.delete(s);});
+    const ready=rows.filter(r=>r.state==='approved'&&r.remark);
+    const cnt=k=>rows.filter(r=>r.state===k).length;
+    const running=rows.filter(r=>BUSY.has(r.state)).length;
+    const head=el('div',{class:'card',style:'padding:12px 14px;margin-bottom:12px'},
+      el('div',{style:'display:flex;align-items:center;gap:10px;flex-wrap:wrap'},
+        el('label',{},el('input',{type:'checkbox',checked:pickable.length>0&&BULK.sel.size===pickable.length,
+          onchange:e=>{BULK.sel=new Set(e.target.checked?pickable.map(r=>r.student):[]);paint();}}),' Select all'),
+        el('button',{class:'sm',onclick:()=>{BULK.sel=new Set(pickable.filter(r=>!r.state).slice(0,10).map(r=>r.student));paint();}},'Next 10 waiting'),
+        el('span',{class:'sub'},'At a time'),
+        el('select',{onchange:e=>{BULK.conc=+e.target.value;BULK.concSet=true;}},
+          [1,2,3].slice(0,st.maxConc||3).map(n=>el('option',{value:n,selected:n===BULK.conc},String(n)))),
+        el('span',{style:'flex:1'}),
+        st.pending?el('button',{class:'sm',onclick:async()=>{await api('/api/bulk/stop',{course:c,task:t});toast('Stopped — copies already drafting will finish');load();}},'Stop queue'):null,
+        el('button',{class:'ai',disabled:!BULK.sel.size||!st.claude,onclick:()=>start([...BULK.sel])},
+          '⚡ Draft '+(BULK.sel.size||'')+' with Claude')),
+      el('div',{class:'sub',style:'margin-top:6px'},
+        !st.claude?'Claude Code was not found on this PC — install it and sign in to draft.':
+        'Claude drafts each copy on your own Claude plan; automatic checks re-draft a question up to 2 times. Open each copy, check it, then Approve.'),
+      st.sync?el('div',{class:'sub',style:'margin-top:4px;color:var(--warn)'},st.sync):null);
+    const list=rows.length?el('div',{class:'card list'},rows.map(r=>{
+      const[label,cls]=BSTATE[r.state]||(r.lockedBy?['With '+r.lockedBy,'']:['Waiting','']);
+      const probs=(r.problems||[]).filter(Boolean);
+      const viewedTip=r.viewed?null:'Open the copy first and check Claude\'s marks';
+      return el('div',{class:'row'+(r.lockedBy?' locked':''),style:'cursor:default'},
+        el('input',{type:'checkbox',disabled:!canPick(r),checked:BULK.sel.has(r.student),
+          onchange:e=>{e.target.checked?BULK.sel.add(r.student):BULK.sel.delete(r.student);paint();}}),
+        el('div',{class:'grow'},
+          el('div',{class:'title'},r.name||r.student,r.late?el('span',{class:'chip warn',style:'margin-left:6px'},'LATE'):null),
+          el('div',{class:'sub'},[r.pages?r.pages+' pages':null,r.questions?r.decided+' of '+r.questions+' approved':null,
+            r.state&&r.questions&&r.total!=null?fmt(r.total)+' / '+fmt(r.maxMarks)+' marks':null,
+            r.retries?'re-drafted '+r.retries+'×':null].filter(Boolean).join(' · ')),
+          r.error?el('div',{class:'sub',style:'color:var(--bad)'},r.error):null,
+          probs.length&&r.state!=='returned'?el('div',{class:'sub',style:'color:'+(r.state==='flagged'?'var(--bad)':'var(--warn)')},
+            '⚠ '+probs.slice(0,2).join(' · ')+(probs.length>2?' · +'+(probs.length-2)+' more':'')):null),
+        el('span',{class:'chip '+cls},BUSY.has(r.state)?el('span',{class:'spin',style:'width:10px;height:10px;margin-right:4px'}):null,label),
+        r.state&&!r.lockedBy&&!['queued','opening'].includes(r.state)?el('button',{class:'sm',
+          onclick:()=>location.hash=H('c',c,'t',t,'s',r.student)},'Open'):null,
+        ['drafted','flagged'].includes(r.state)?el('button',{class:'sm ok',disabled:!r.viewed||r.state==='flagged',
+          title:r.state==='flagged'?'Fix the flagged points in the copy first':viewedTip,onclick:()=>approve(r)},'✓ Approve'):null,
+        ['error','paused'].includes(r.state)?el('button',{class:'sm',onclick:()=>start([r.student])},'Draft again'):null);
+    })):el('div',{class:'empty card'},'No copies uploaded.');
+    const foot=el('div',{class:'foot',style:'display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px'},
+      el('div',{class:'grow sub'},[running?running+' working':null,cnt('drafted')?cnt('drafted')+' drafted':null,
+        cnt('flagged')?cnt('flagged')+' flagged':null,cnt('approved')?cnt('approved')+' approved':null,
+        cnt('returned')?cnt('returned')+' sent':null].filter(Boolean).join(' · ')||'Tick copies and press Draft.',
+        rows.some(r=>r.state==='approved'&&!r.remark)?el('div',{style:'color:var(--warn)'},'Approved copies without an overall remark cannot be sent — Open them and write it.'):null),
+      el('button',{class:'ok',disabled:!ready.length,onclick:()=>send(ready.map(r=>r.student),ready.map(r=>r.name||r.student))},
+        'Send approved copies ('+ready.length+')'));
+    page(head,list,foot);}
+  await load();
+  timers.push(setInterval(()=>{if(!document.hidden)load();},4000));
 }
 
 // ── one copy

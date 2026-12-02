@@ -44,6 +44,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -96,16 +97,29 @@ def out(obj) -> None:
 
 
 def _read_json(p: Path, default=None):
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return default
+    for attempt in range(8):
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return default
+        except PermissionError:  # Windows: a writer is replacing the file this instant
+            time.sleep(0.05 * (attempt + 1))
+    return json.loads(p.read_text(encoding="utf-8"))
 
 
 def _write_json(p: Path, obj) -> None:
+    """Atomic write. The bulk screen writes from several threads while the page
+    reads, so each write gets its own temp file and the replace is retried while
+    Windows reports the target as open by a reader."""
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(p.suffix + ".tmp")
+    tmp = p.with_name(f"{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    for attempt in range(10):
+        try:
+            os.replace(tmp, p)
+            return
+        except PermissionError:
+            time.sleep(0.05 * (attempt + 1))
     os.replace(tmp, p)
 
 

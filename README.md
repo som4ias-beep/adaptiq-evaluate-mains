@@ -65,6 +65,22 @@ Type `/evaluate-mains ui` (or say *"open the marking screen"*). A page opens in 
 
 Keep the terminal window open while you use the page; close it (Ctrl+C) when you finish.
 
+## Bulk evaluate (new in 1.6)
+
+On a test's list of copies press **⚡ Bulk evaluate…**:
+
+- tick copies (or **Next 10 waiting**), choose how many Claude drafts at a time (1–3) and press
+  **⚡ Draft with Claude**. The copies are taken by you and drafted on your own Claude plan
+- every draft is checked automatically: marks within the maximum (whole or half), a feedback
+  point and a note for every question, total = sum. A question that fails is drafted again, at
+  most twice; after that the copy shows **Flagged — needs you** with the reasons
+- **Open** each copy, check Claude's marks (fix anything), then **✓ Approve** on the list
+  (Approve stays off until you have opened the copy)
+- **Send approved copies** sends every approved copy that has an overall remark
+
+If your Claude usage limit is reached, the rest of the queue pauses; press **Draft again** later.
+The admin can see the drafts' progress on the server. Students never see drafts.
+
 ## Evaluation report PDF (new in 1.3)
 
 After Claude drafts a copy, a **DRAFT report PDF** (Topper IAS branding) is made for the teacher:
