@@ -162,8 +162,12 @@ Calibration — be realistic, like a real Mains examiner:
 - Length is not quality. Do not reward padding; do penalise going far beyond the word limit.
 - Answers written in **Kannada are marked exactly like English** answers — content only.
   Do not penalise script, handwriting style or spelling unless meaning is lost.
-- Language of your note: write the `note` in the language the student answered in
-  (English or Kannada), in a plain, active, textbook tone, unless the teacher asks otherwise.
+- Language: everything you write for an answer (`note`, missed points, what to add, margin
+  comments) is in the language the student answered in. For a **Kannada answer write all of it
+  in Kannada**, plain active textbook Kannada, official terms (ಅನುಚ್ಛೇದ, ಅಧಿನಿಯಮ, ವಿಧೇಯಕ);
+  English only for a short form with no Kannada form (GST, ISRO). When the task has a Kannada
+  marking key (`markingKeyKannada`, key_kn.json), take the Kannada words from it rather than
+  translating the English key. The `remark` is in Kannada when most answers are in Kannada.
 
 Per question write:
 - `mark` — number (half marks allowed)

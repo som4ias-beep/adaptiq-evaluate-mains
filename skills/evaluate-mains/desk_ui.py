@@ -182,6 +182,9 @@ def _guide_lines(td: Path) -> str:
     if (td / "key.json").exists():
         lines.append(f"Marking key from the Topper IAS KPSC notes: {td / 'key.json'} — read the entry for each question you draft "
                      "and follow the section \"Marking key and teacher corrections\" in the skill file.")
+    if (td / "key_kn.json").exists():
+        lines.append(f"The same key in Kannada: {td / 'key_kn.json'} — for an answer written in Kannada, take the Kannada words "
+                     "of the note, missed points and what to add from it; do not translate the English key yourself.")
     if (td / "calib.json").exists():
         lines.append(f"Teacher corrections on earlier copies of this task: {td / 'calib.json'} — learn how strict the teachers are; never copy another student's marks.")
     return chr(10).join(lines)

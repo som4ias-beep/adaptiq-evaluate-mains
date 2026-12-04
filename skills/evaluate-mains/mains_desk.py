@@ -468,6 +468,16 @@ def _refresh_key(c: str, t: str, task: dict) -> None:
         stamp_p.write_text(src, encoding="utf-8")
     except (DeskError, ValueError, UnicodeDecodeError):
         pass  # drafting still works without a key
+    # Kannada key (owner, 4 Dec 2026): the same key in Kannada, made once per paper, so a
+    # Kannada answer's feedback uses our notes' Kannada words instead of a fresh translation.
+    kn, kn_stamp = td / "key_kn.json", td / ".key_kn_src"
+    src_kn = task.get("markingKeyKn")
+    if src_kn and not (kn.exists() and kn_stamp.exists() and kn_stamp.read_text(encoding="utf-8") == src_kn):
+        try:
+            _write_json(kn, json.loads(_worker_file(c, t, "keyKn").decode("utf-8")))
+            kn_stamp.write_text(src_kn, encoding="utf-8")
+        except (DeskError, ValueError, UnicodeDecodeError):
+            pass
 
 
 def _refresh_calib(c: str, t: str) -> None:
@@ -506,6 +516,7 @@ def _refresh_calib(c: str, t: str) -> None:
 def _guides(c: str, t: str) -> dict:
     td = _task_dir(c, t)
     return {"markingKey": str(td / "key.json") if (td / "key.json").exists() else None,
+            "markingKeyKannada": str(td / "key_kn.json") if (td / "key_kn.json").exists() else None,
             "teacherCorrections": str(td / "calib.json") if (td / "calib.json").exists() else None}
 
 

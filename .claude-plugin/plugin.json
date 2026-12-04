@@ -1,6 +1,6 @@
 {
   "name": "evaluate-mains",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "description": "Mark AdaptIQ KPSC Mains answer copies with Claude Code on your own Claude subscription: draft marks and feedback per question, save or return only after the teacher approves.",
   "author": { "name": "AdaptIQ" },
   "keywords": ["adaptiq", "kpsc", "mains", "evaluation", "teacher"]
