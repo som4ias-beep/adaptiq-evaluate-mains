@@ -476,25 +476,28 @@ def _refresh_calib(c: str, t: str) -> None:
         items = _worker_json("/mains/calib", {"courseId": c, "taskId": t, "action": "list"}).get("items") or []
     except (DeskError, ValueError):
         return
+    # Only questions where a teacher CHANGED Claude's mark teach anything. Approved copies
+    # used to be listed with their absolute marks under "Follow the teachers", and Claude
+    # copied the previous student's marks onto the next copies (4 Dec 2026). So: no
+    # unchanged rows, no absolute marks — only how much and why the teacher moved a mark.
     by: dict[str, list] = {}
     for it in items:
         a, f = it.get("ai") or {}, it.get("final") or {}
-        if not _num_ok(a.get("mark")) or not _num_ok(f.get("mark")):
+        if not _num_ok(a.get("mark")) or not _num_ok(f.get("mark")) or f.get("mark") == a.get("mark"):
             continue
         by.setdefault(it.get("label", "?"), []).append(
-            {"max": it.get("max"), "claude": a.get("mark"), "teacher": f.get("mark"),
-             "claudeNote": a.get("note", ""), "teacherNote": f.get("note", ""),
-             "teacherTags": f.get("tags") or []})
+            {"max": it.get("max"), "change": round(f.get("mark") - a.get("mark"), 1),
+             "teacherNote": f.get("note", ""), "teacherTags": f.get("tags") or []})
     summary = {}
     for label, rows in by.items():
-        shift = sum(r["teacher"] - r["claude"] for r in rows) / len(rows)
-        summary[label] = {"copies": len(rows), "averageChange": round(shift, 2),
-                          "changed": sum(1 for r in rows if r["teacher"] != r["claude"]
-                                         or r["teacherNote"] != r["claudeNote"]),
+        summary[label] = {"changedCopies": len(rows),
+                          "averageChange": round(sum(r["change"] for r in rows) / len(rows), 2),
                           "examples": rows[:8]}
     if summary:
-        _write_json(cp, {"note": "Teachers' final marks next to Claude's drafts on earlier copies of this task. "
-                                 "averageChange < 0 means teachers gave less than Claude. Follow the teachers.",
+        _write_json(cp, {"note": "Questions where teachers changed Claude's mark on earlier copies of this task: "
+                                 "change < 0 = teachers gave less (Claude too lenient), > 0 = more. Learn how strict "
+                                 "the teachers are and what they reward. These are OTHER students' copies: never copy "
+                                 "anyone's marks; mark this copy on its own content.",
                          "byQuestion": summary})
     elif cp.exists():
         cp.unlink()

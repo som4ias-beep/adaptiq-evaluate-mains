@@ -131,9 +131,12 @@ admin uploaded one, `pageImages` (p001.jpg …), and the `draft` path.
   - Name a missing `mustHave` point in the note (e.g. "Missing: Article 371J and the HK region").
   - The key is for evaluators only — never copy it into a note, remark or report beyond naming
     a missing point or correcting a fact.
-- `teacherCorrections` (calib.json): on earlier copies of this task, the teachers' final marks
-  and notes next to Claude's drafts. If teachers lowered (or raised) Claude's marks on a question,
-  mark that question the way they did, and write notes in the style the teachers kept.
+- `teacherCorrections` (calib.json): on earlier copies of this task, only the questions where a
+  teacher changed Claude's mark — how much (`change`) and the teacher's note. If teachers keep
+  lowering (or raising) a question, be stricter (or more generous) there, and write notes in the
+  style the teachers kept. These are other students' copies: **never copy anyone's marks** — every
+  copy is marked on its own content. Two different copies with the same mark on every question
+  means something is wrong; read the copy again.
 
 **Right after you finish drafting** a copy (all questions in whole-copy mode, or each question in
 the other modes), before showing it to the teacher, run `snap <course> <task> <student>`. It keeps
