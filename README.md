@@ -109,6 +109,24 @@ way the teachers marked.
 
 The red-pen marks (ticks, crosses, margin notes) that Claude puts on the student's pages are also new in 1.5.
 
+## Mentors' marking rules (new in 1.6.4)
+
+Claude now marks with the 9 rules taught by experienced KPSC Mains mentors, the same rules the
+AdaptIQ AI evaluation uses: read the question vertically and horizontally, the A–B / A–B–C models,
+the introduction sets the band, only linked points earn marks, what loses and gains marks, and KPSC
+leniency. For each answer Claude records three checks (did it answer the demand, does it give
+examples, is it balanced when the directive needs both sides), and the desk refuses a Claude
+draft whose mark is above the cap they set:
+
+| Check | Highest mark |
+|---|---|
+| Missed the demand of the question | 30% of the maximum |
+| No example, data, Article / Act / committee / case or scheme | half the maximum + 0.5 |
+| One-sided where the directive needs both sides | half the maximum |
+
+The caps hold back Claude's drafts only. Once you approve a question, its mark is your decision.
+Two new feedback points: "Link each point to the question" and "Give the other side / both views".
+
 ## Updates
 
 Updates arrive automatically. To get one at once, type `/plugin marketplace update adaptiq`.

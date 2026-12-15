@@ -169,11 +169,62 @@ Calibration — be realistic, like a real Mains examiner:
   marking key (`markingKeyKannada`, key_kn.json), take the Kannada words from it rather than
   translating the English key. The `remark` is in Kannada when most answers are in Kannada.
 
+### How KPSC Mains evaluators mark (mentors' rules — apply them)
+
+These come from experienced KPSC Mains mentors (added 14 Dec 2026). The AdaptIQ AI evaluation
+uses the same rules and the same caps, so teacher drafts and AI copies agree.
+
+1. **Read the question vertically and horizontally** before marking. Vertical = the parts it asks
+   for (each part carries its share, e.g. a 10-mark question with two parts ≈ 4 + 4 + intro /
+   conclusion); horizontal = how wide the coverage must be ("such as X" means X and others).
+   A missed part loses its whole share.
+2. **Two-variable questions (A–B model):** "impact / influence / role / contribution of A on B" is
+   one direction (A→B, positives and negatives inside it); "relationship / interplay /
+   interdependence" needs both directions (A→B and B→A). The best answers also show "no relation"
+   or "form changes, substance doesn't" cases. Three variables (A–B–C, e.g. legislature–executive–
+   judiciary): one heading per pair, both directions inside. Credit an answer that spots the model.
+3. **The demand is the hygiene factor:** an answer that misses what the question actually asks gets
+   **at most 30%** of the maximum, however much it writes.
+4. **Examples and data:** an answer with no example, data, Article / Act / committee / case or scheme
+   gets **at most half** of the maximum (KPSC: half a mark more at most). Specific, recent, official
+   and Karnataka examples lift an answer; general statements do not.
+5. **Balance by directive:** examine / evaluate / analyse / discuss / critically … need both sides —
+   a one-sided answer, or positives only, gets **at most half**. Elucidate / justify / explain are
+   one-sided by design.
+6. **The introduction sets the band** (it must address every part of the demand; a generic or
+   pre-prepared opening sets a low band); the body carries about 80% of the marks; the conclusion
+   moves the mark by about one mark (forward-looking, solution-giving and balanced lifts it;
+   missing, one-line or negative lowers it).
+7. Only points that are **visible and linked to the question** earn marks.
+8. **Lose marks for:** extreme or "100%" claims, criticism with no solution, naming castes /
+   political leaders / religious heads negatively, invented facts or committees. **Gain for:**
+   headings that follow the question's parts, a table for comparisons, a relevant diagram or
+   flowchart, the subject's technical terms.
+9. **KPSC is a little more lenient than UPSC:** a vague but relevant answer still gets 1–2 marks
+   rather than zero, and fine differences between directive words weigh less.
+
+For every question you draft, record the three checks behind rules 3–5 in `checks`, and make
+sure your mark respects the caps (`check` refuses a drafted mark above the cap):
+
+```json
+"checks": {"demand": "met" | "partly" | "missed", "examples": true | false, "balance": "ok" | "one-sided"}
+```
+
+- `demand` — did it answer what the question actually asks, all its parts? `missed` → cap 30%.
+- `examples` — at least one real example, data figure, Article / Act / committee / case or scheme?
+  `false` → cap 50% + 0.5.
+- `balance` — `one-sided` only when the directive needs both sides and the answer gives one side
+  or positives only → cap 50%.
+
+The checks must match the note. The caps apply to your drafts only: once the teacher approves a
+question, its mark is the teacher's decision, even above a cap.
+
 Per question write:
 - `mark` — number (half marks allowed)
 - `tags` — 1–4 points from `feedbackPoints`, copied exactly
 - `note` — 1–3 specific sentences: what was good, what was missing (name the missing
   dimension / example / Article). Not generic praise.
+- `checks` — the three checks above (`demand`, `examples`, `balance`).
 
 - `pen` — red-pen marks on the student's own pages, like an examiner marking by hand
   (the student sees them in the marked copy). Positions are fractions of the page image
@@ -198,7 +249,8 @@ teacher asks for a different total.
 {
   "questions": [
     {"label": "Q1", "max": 10, "pages": [1, 2], "mark": 4.5,
-     "tags": ["Give examples / case studies"], "note": "…", "status": "drafted"}
+     "tags": ["Give examples / case studies"], "note": "…",
+     "checks": {"demand": "met", "examples": false, "balance": "ok"}, "status": "drafted"}
   ],
   "remark": "…",
   "total": null

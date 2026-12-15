@@ -150,7 +150,8 @@ def _ai_prompt(info: dict, draft: dict, sd: Path, labels: list[str], extra: str 
                       "Read every other page from its image. Never use OCR text for Kannada.")
     return f"""You are drafting marks for a KPSC Mains answer copy. A teacher reviews everything you write.
 
-First read the marking rules: the sections "Hard rules", "Reading a copy" and "Marking guide (UPSC / KPSC Mains standard)" in {SKILL}.
+First read the marking rules: the sections "Hard rules", "Reading a copy" and "Marking guide (UPSC / KPSC Mains standard)" in {SKILL} —
+including "How KPSC Mains evaluators mark (mentors' rules)": apply all 9 rules and keep every mark within the caps of rules 3–5.
 Question paper: {td / 'qp.pdf'}{' · Model answer (a guide, not the only right answer): ' + str(td / 'model.pdf') if (td / 'model.pdf').exists() else ''}
 Task details (questions, max marks, feedbackPoints): {td / 'task.json'}
 {_guide_lines(td)}
@@ -160,7 +161,10 @@ Student: {draft.get('studentName') or draft.get('student')}{' (LATE submission �
 Draft ONLY these questions: {which}.
 Write your work by editing ONE file: {sd / 'ai_work.json'} (same format as a draft.json). For each of those questions set
 "pages" (page numbers that hold the answer — usually filled already; correct them if wrong), "mark" (whole or half, never above "max"), "tags" (1–4 points copied EXACTLY
-from feedbackPoints in task.json), "note" (1–3 specific sentences in the language the student wrote in) and "status": "drafted".
+from feedbackPoints in task.json), "note" (1–3 specific sentences in the language the student wrote in),
+"checks" ({{"demand": "met"|"partly"|"missed", "examples": true|false, "balance": "ok"|"one-sided"}} — the mentors' rules 3–5; the mark must
+respect their caps: demand missed → at most 30% of max, no examples → at most half + 0.5, one-sided where both sides are needed → at most half)
+and "status": "drafted".
 Also add "pen": red-pen marks on the student's pages, like an examiner marking the copy by hand
 (positions are fractions of the page image: y = height of that line from the top, 0–1):
   {{"page": N, "kind": "tick", "y": 0.42}}  beside a correct, relevant point (2–5 per answer)
@@ -208,6 +212,7 @@ def _merge_ai(c: str, t: str, s: str, labels: list[str], whole: bool) -> list[st
                 "pages": [int(x) for x in (n.get("pages") or []) if isinstance(x, (int, float))],
                 "pen": desk_annotate.clean_pen(n.get("pen"), 999),
                 "status": "unattempted" if n.get("status") == "unattempted" else "drafted",
+                **({"checks": n["checks"]} if isinstance(n.get("checks"), dict) else {}),
                 "ai": True,
                 "aiDraft": {"mark": n.get("mark"), "tags": list(n.get("tags") or []), "note": str(n.get("note") or "")}}
         q.update(cand)
@@ -382,7 +387,8 @@ def _bulk_one(bk: str, c: str, t: str, s: str) -> None:
             hint = ("An earlier draft of these questions failed the automatic checks:\n- "
                     + "\n- ".join(p for p in problems if p.split(":", 1)[0] in retry)
                     + "\nFix exactly these points: a mark (whole or half, 0 to max) unless the question was not "
-                      "attempted, 1–4 feedback points copied exactly from feedbackPoints, and a specific note.")
+                      "attempted, 1–4 feedback points copied exactly from feedbackPoints, a specific note, and \"checks\" "
+                      "{demand, examples, balance} with the mark within the caps of the mentors' rules 3–5.")
             job = _ai_once(c, t, s, retry, hint)
             if job.get("state") == "error":
                 raise md.DeskError(job.get("error") or "Claude stopped with an error.")

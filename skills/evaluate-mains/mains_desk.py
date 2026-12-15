@@ -71,6 +71,9 @@ DEFAULT_FEEDBACK_POINTS = [
     "Stay within the word limit",
     "Answer what the question asks",
     "Improve structure / sub-headings",
+    # added 14 Dec 2026 with the KPSC Mains mentors' rules (same as the worker)
+    "Link each point to the question",
+    "Give the other side / both views",
 ]
 
 MODES = {
@@ -896,6 +899,47 @@ def _num_ok(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 
+def _half_down(x: float) -> float:
+    return int(x * 2) / 2
+
+
+def check_cap(checks: dict, mx: float) -> dict | None:
+    """The highest mark the mentors' rules allow for an answer worth `mx` (KPSC), and why.
+    Same caps as the AdaptIQ server (rules 3-5 in the skill's marking guide)."""
+    caps = []
+    if checks.get("demand") == "missed":
+        caps.append({"why": "missed the demand of the question", "cap": _half_down(mx * 0.3)})
+    if checks.get("examples") is False:
+        caps.append({"why": "no examples or data", "cap": min(mx, _half_down(mx * 0.5) + 0.5)})
+    if checks.get("balance") == "one-sided":
+        caps.append({"why": "one-sided where both sides are needed", "cap": _half_down(mx * 0.5)})
+    return min(caps, key=lambda c: c["cap"]) if caps else None
+
+
+def checks_problems(label: str, q: dict, mx: float) -> list[str]:
+    """Problems with a Claude-drafted question's `checks` and the cap they set. A question the
+    teacher approved is the teacher's decision and is not capped."""
+    if q.get("status") != "drafted" or not _num_ok(q.get("mark")):
+        return []
+    c = q.get("checks")
+    if not isinstance(c, dict):
+        return [f"{label}: add \"checks\" {{demand, examples, balance}} (mentors' rules 3-5)."]
+    bad = []
+    if c.get("demand") not in ("met", "partly", "missed"):
+        bad.append('demand must be "met", "partly" or "missed"')
+    if not isinstance(c.get("examples"), bool):
+        bad.append("examples must be true or false")
+    if c.get("balance") not in ("ok", "one-sided"):
+        bad.append('balance must be "ok" or "one-sided"')
+    if bad:
+        return [f"{label}: checks — " + "; ".join(bad) + "."]
+    cap = check_cap(c, mx)
+    if cap and q["mark"] > cap["cap"]:
+        return [f"{label}: mark {q['mark']:g} is above the cap {cap['cap']:g} ({cap['why']}) — lower the mark, "
+                "or correct the checks if they are wrong."]
+    return []
+
+
 def validate_draft(draft: dict, info: dict, require_all: bool = True) -> tuple[list[str], dict]:
     """Returns (problems, payload). Same limits the worker enforces, plus ours."""
     problems = []
@@ -916,6 +960,8 @@ def validate_draft(draft: dict, info: dict, require_all: bool = True) -> tuple[l
             problems.append(f"{label}: mark {m} must be between 0 and {slot['maxMarks']}.")
         elif round(m * 2) != m * 2:
             problems.append(f"{label}: use whole or half marks (got {m}).")
+        else:
+            problems += checks_problems(label, q, slot["maxMarks"])
         perq.append(m if _num_ok(m) else None)
         tags = [t for t in (q.get("tags") or []) if str(t).strip()]
         bad = [t for t in tags if t not in points]
