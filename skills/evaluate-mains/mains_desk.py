@@ -940,6 +940,24 @@ def checks_problems(label: str, q: dict, mx: float) -> list[str]:
     return []
 
 
+def layout_problems(label: str, q: dict) -> list[str]:
+    """The answer copy layout (15 Dec 2026) for a Claude-drafted, attempted question: a better
+    introduction and conclusion, and at most one strong mark. Teacher-approved questions are
+    the teacher's decision and are not flagged."""
+    if q.get("status") != "drafted" or not _num_ok(q.get("mark")):
+        return []
+    out = []
+    for f in ("intro", "conclusion"):
+        v = q.get(f)
+        if not isinstance(v, dict) or not str(v.get("better") or "").strip() or not str(v.get("theirs") or "").strip():
+            out.append(f'{label}: add "{f}" {{"theirs": one line on what the student\'s {f} did, '
+                       f'"better": a model 2-3 line {f} for this question}}.')
+    strong = [m for m in q.get("pen") or [] if isinstance(m, dict) and m.get("kind") == "strong"]
+    if len(strong) > 1:
+        out.append(f"{label}: {len(strong)} strong marks — keep only the ONE point that impressed most.")
+    return out
+
+
 def validate_draft(draft: dict, info: dict, require_all: bool = True) -> tuple[list[str], dict]:
     """Returns (problems, payload). Same limits the worker enforces, plus ours."""
     problems = []
@@ -962,6 +980,7 @@ def validate_draft(draft: dict, info: dict, require_all: bool = True) -> tuple[l
             problems.append(f"{label}: use whole or half marks (got {m}).")
         else:
             problems += checks_problems(label, q, slot["maxMarks"])
+            problems += layout_problems(label, q)
         perq.append(m if _num_ok(m) else None)
         tags = [t for t in (q.get("tags") or []) if str(t).strip()]
         bad = [t for t in tags if t not in points]
@@ -1246,6 +1265,17 @@ def cmd_selftest(a) -> None:
     todo = json.loads(json.dumps(good))
     todo["questions"][1].update(mark=None, status="todo")
     assert validate_draft(todo, info)[0] and not validate_draft(todo, info, require_all=False)[0]
+    lay = json.loads(json.dumps(good))
+    lay["questions"][0].update(status="drafted", checks={"demand": "met", "examples": True, "balance": "ok"},
+                               pen=[{"page": 1, "kind": "strong", "y": 0.2}, {"page": 1, "kind": "strong", "y": 0.4}])
+    pr, _ = validate_draft(lay, info)
+    assert any('add "intro"' in x for x in pr) and any('add "conclusion"' in x for x in pr) \
+        and any("strong marks" in x for x in pr), pr
+    lay["questions"][0].update(intro={"theirs": "a", "better": "b"}, conclusion={"theirs": "c", "better": "d"},
+                               pen=[{"page": 1, "kind": "strong", "y": 0.2}])
+    assert not validate_draft(lay, info)[0], validate_draft(lay, info)[0]
+    lay["questions"][0].update(status="approved", intro=None, pen=[{"kind": "strong"}, {"kind": "strong"}])
+    assert not validate_draft(lay, info)[0]     # the teacher's decision is not flagged
     over = json.loads(json.dumps(good))
     over["total"] = 31
     assert any("more than the paper total" in x for x in validate_draft(over, info)[0])

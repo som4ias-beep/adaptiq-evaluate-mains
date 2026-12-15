@@ -127,6 +127,30 @@ draft whose mark is above the cap they set:
 The caps hold back Claude's drafts only. Once you approve a question, its mark is your decision.
 Two new feedback points: "Link each point to the question" and "Give the other side / both views".
 
+## Answer copy layout (new in 1.6.5)
+
+The evaluated copy the student receives now follows the layout the owner approved on 15 Dec 2026 —
+the same as the AdaptIQ web page and the AI-evaluated copies:
+
+- **Page 1 is the score card only**: total, level, the marks table and the overall remark.
+- **Then the student's own pages, with every mark ON the answer** — nothing in a side margin:
+  a **red ring** round a wrong point with the correct fact written beside it, a **red ^** where a
+  missing point belongs with what to add, a **green highlight ★** on the ONE point that impressed
+  most (one per question, with why), and small ticks. Every note sits right at its mark, on the
+  blankest spot beside or between the lines; where writing is under it, a light white backing keeps
+  both readable.
+- **Right after each question's last page, its feedback**: what impressed, the note, points to
+  improve, missed points, what to add, and a **better introduction and conclusion** next to one line
+  on what the student wrote. It sits under the page when it fits, else on a page inserted right after
+  it. A Kannada answer gets Kannada labels (ಮೆಚ್ಚುಗೆ ಪಡೆದ ಅಂಶ, ಪೀಠಿಕೆ, ಉಪಸಂಹಾರ, ನಿಮ್ಮದು, ಉತ್ತಮ).
+
+Claude now drafts these for every answer (`intro` / `conclusion`, one `strong` mark, `circle` and
+`caret` marks); `check` flags a Claude-drafted question without them or with more than one strong
+mark. The marking screen has the new pens (**◯ Wrong**, **^ Add**, **★ Strong** — type the text,
+then click; ◯ and ★ take two clicks for the corners) and Introduction / Conclusion boxes under the
+note. Older drafts with crosses, margin notes and end comments still print: a cross becomes a ring
+round the line, notes and end comments become ^ texts.
+
 ## Updates
 
 Updates arrive automatically. To get one at once, type `/plugin marketplace update adaptiq`.

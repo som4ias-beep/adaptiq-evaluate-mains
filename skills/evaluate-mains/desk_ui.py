@@ -85,6 +85,18 @@ def _copy_state(c: str, t: str, s: str) -> dict:
     }
 
 
+def _ic(v) -> dict | None:
+    """An intro / conclusion pair {theirs, better} (the answer copy layout, 15 Dec 2026)."""
+    if not isinstance(v, dict):
+        return None
+    out = {k: str(v.get(k) or "").strip()[:600] for k in ("theirs", "better")}
+    return out if any(out.values()) else None
+
+
+def _strs(v, n: int = 8) -> list[str]:
+    return [str(x).strip()[:300] for x in (v or []) if str(x).strip()][:n] if isinstance(v, list) else []
+
+
 def _clean_draft(incoming: dict, current: dict, info: dict) -> dict:
     """Takes the editable parts from the page; everything else stays as on disk."""
     qs_in = incoming.get("questions")
@@ -103,7 +115,8 @@ def _clean_draft(incoming: dict, current: dict, info: dict) -> dict:
         st = q.get("status") if q.get("status") in STATUSES else cur.get("status", "todo")
         out_qs.append({**cur, "mark": m, "tags": [str(x) for x in (q.get("tags") or [])][:15],
                        "note": str(q.get("note") or "")[:1000], "status": st, "pages": pages,
-                       "pen": desk_annotate.clean_pen(q.get("pen") if "pen" in q else cur.get("pen"), 999)})
+                       "pen": desk_annotate.clean_pen(q.get("pen") if "pen" in q else cur.get("pen"), 999),
+                       **{f: _ic(q[f]) if f in q else cur.get(f) for f in ("intro", "conclusion")}})
     total = incoming.get("total")
     if total in ("", None):
         total = None
@@ -165,16 +178,26 @@ from feedbackPoints in task.json), "note" (1–3 specific sentences in the langu
 "checks" ({{"demand": "met"|"partly"|"missed", "examples": true|false, "balance": "ok"|"one-sided"}} — the mentors' rules 3–5; the mark must
 respect their caps: demand missed → at most 30% of max, no examples → at most half + 0.5, one-sided where both sides are needed → at most half)
 and "status": "drafted".
-Also add "pen": red-pen marks on the student's pages, like an examiner marking the copy by hand
-(positions are fractions of the page image: y = height of that line from the top, 0–1):
-  {{"page": N, "kind": "tick", "y": 0.42}}  beside a correct, relevant point (2–5 per answer)
-  {{"page": N, "kind": "cross", "y": 0.55}}  beside a factually wrong point
-  {{"page": N, "kind": "query", "y": 0.61}}  beside a vague or doubtful point
-  {{"page": N, "kind": "note", "y": 0.50, "text": "Turks, not Huns"}}  short margin note, at most 6 words
-  {{"page": N, "kind": "bracket", "y": 0.80, "y2": 0.95, "text": "not asked"}}  over an irrelevant passage
-  {{"page": N, "kind": "end", "y": 0.93, "text": "How far? Weigh other drivers."}}  one comment just below the end of the answer, at most 15 words
-Look at the page image to place each mark beside the right line; only use the pages of that answer.
-Do not mark printed text. The marks circle is added automatically.
+Also add "pen": marks on the student's own pages, like an examiner marking the copy by hand — every mark sits ON the
+answer, nothing in a side margin (positions are fractions 0–1 of the page image: x from the left edge, y from the top edge;
+for a box, x..x2 and y..y2 enclose the words; look at the image to place each one):
+  {{"page": N, "kind": "strong", "x": 0.10, "x2": 0.90, "y": 0.30, "y2": 0.36, "text": "why it impresses, ≤ 12 words"}}
+      EXACTLY ONE per attempted answer: the single point that created the best impression (green highlight). Only if
+      nothing impresses, leave it out and say so in the note.
+  {{"page": N, "kind": "circle", "x": 0.30, "x2": 0.62, "y": 0.40, "y2": 0.44, "text": "the correct fact, ≤ 12 words"}}
+      a red ring round WRONG words, with the correction written beside them (x/x2 left out = the whole line at y)
+  {{"page": N, "kind": "caret", "x": 0.71, "y": 0.52, "text": "what to add, ≤ 12 words"}}
+      ^ at the place in the answer where a missing point belongs (y = bottom of that line; x left out = end of the line)
+  {{"page": N, "kind": "tick", "y": 0.42}}  beside a correct, relevant point (1–4 per answer)
+Do not use the old kinds (cross, query, note, bracket, end). Only use the pages of that answer; do not mark printed text.
+The marks circle is added automatically.
+Per attempted question also write:
+  "intro": {{"theirs": "one line on what the student's introduction did", "better": "a model 2–3 line introduction for THIS question"}}
+  "conclusion": {{"theirs": "one line on what the student's conclusion did", "better": "a model 2–3 line conclusion for THIS question"}}
+  (no introduction / conclusion written → say so in "theirs"), and optionally "missed": [main points missing from the answer]
+  and "add": [additions for the WHOLE answer that have no place on the page — never repeat a caret here].
+Everything you write for an answer (note, pen texts, intro, conclusion, missed, add) is in the language the student wrote in
+(a Kannada answer → Kannada); set "lang": "kn" or "en" for each question.
 If the student did not attempt it: "mark": null, "status": "unattempted". If part is unreadable, say so in the note and mark only what you can read.
 {'Also write "remark" (2–4 sentences for the whole copy, using every question in the file: main strength + the one or two things that would raise the score most).' if _completes(draft, labels) else 'Do not change "remark".'}
 Do not change any other question, do not edit any other file, do not run commands, do not save or return anything.
@@ -213,6 +236,9 @@ def _merge_ai(c: str, t: str, s: str, labels: list[str], whole: bool) -> list[st
                 "pen": desk_annotate.clean_pen(n.get("pen"), 999),
                 "status": "unattempted" if n.get("status") == "unattempted" else "drafted",
                 **({"checks": n["checks"]} if isinstance(n.get("checks"), dict) else {}),
+                "intro": _ic(n.get("intro")), "conclusion": _ic(n.get("conclusion")),
+                "missed": _strs(n.get("missed")), "add": _strs(n.get("add")),
+                **({"lang": n["lang"]} if n.get("lang") in ("en", "kn") else {}),
                 "ai": True,
                 "aiDraft": {"mark": n.get("mark"), "tags": list(n.get("tags") or []), "note": str(n.get("note") or "")}}
         q.update(cand)

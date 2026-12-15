@@ -121,14 +121,15 @@ admin uploaded one, `pageImages` (p001.jpg …), and the `draft` path.
   (checked facts with the notes chapter in `ref`), `karnataka` points, `mistakes` (common
   wrong facts / misreadings) and `bands` (what a ~30%, ~45%, ~60% answer contains).
   Read the entry before you mark that question, and use it like this:
-  - **Facts**: a student's fact that contradicts `facts` is wrong — cross it (`pen` cross,
-    name the correct fact in the note). A fact the key does not list is not wrong for that
-    reason; judge it yourself, and if you are not sure, use a `query` mark, never a cross.
+  - **Facts**: a student's fact that contradicts `facts` is wrong — circle it (`pen` circle,
+    with the correct fact as its text). A fact the key does not list is not wrong for that
+    reason; judge it yourself, and if you are not sure, do not circle it — say so in the note.
   - **Coverage**: missing `mustHave` points lower the mark the most; `goodToHave` points and
     Karnataka examples lift an answer toward the higher band.
   - A relevant, correct point that is **not** in the key still earns credit. The key is a guide,
     not the only right answer; the directive and the marking guide below still decide the mark.
-  - Name a missing `mustHave` point in the note (e.g. "Missing: Article 371J and the HK region").
+  - Name a missing `mustHave` point with a `caret` where it belongs in the answer, or in the
+    note / `missed` when it has no place (e.g. "Missing: Article 371J and the HK region").
   - The key is for evaluators only — never copy it into a note, remark or report beyond naming
     a missing point or correcting a fact.
 - `teacherCorrections` (calib.json): on earlier copies of this task, only the questions where a
@@ -162,8 +163,8 @@ Calibration — be realistic, like a real Mains examiner:
 - Length is not quality. Do not reward padding; do penalise going far beyond the word limit.
 - Answers written in **Kannada are marked exactly like English** answers — content only.
   Do not penalise script, handwriting style or spelling unless meaning is lost.
-- Language: everything you write for an answer (`note`, missed points, what to add, margin
-  comments) is in the language the student answered in. For a **Kannada answer write all of it
+- Language: everything you write for an answer (`note`, missed points, what to add, pen
+  texts, `intro` / `conclusion`) is in the language the student answered in. For a **Kannada answer write all of it
   in Kannada**, plain active textbook Kannada, official terms (ಅನುಚ್ಛೇದ, ಅಧಿನಿಯಮ, ವಿಧೇಯಕ);
   English only for a short form with no Kannada form (GST, ISRO). When the task has a Kannada
   marking key (`markingKeyKannada`, key_kn.json), take the Kannada words from it rather than
@@ -226,16 +227,32 @@ Per question write:
   dimension / example / Article). Not generic praise.
 - `checks` — the three checks above (`demand`, `examples`, `balance`).
 
-- `pen` — red-pen marks on the student's own pages, like an examiner marking by hand
-  (the student sees them in the marked copy). Positions are fractions of the page image
-  (`y` = height of the line from the top, 0–1; `x` optional):
-  `{"page":6,"kind":"tick","y":0.42}` beside a good point (2–5 per answer) ·
-  `{"kind":"cross"}` wrong point · `{"kind":"query"}` vague/doubtful ·
-  `{"kind":"note","text":"Turks, not Huns"}` margin note ≤ 6 words ·
-  `{"kind":"bracket","y":0.80,"y2":0.95,"text":"not asked"}` irrelevant passage ·
-  `{"kind":"end","y":0.93,"text":"How far? Weigh other drivers."}` one comment under the answer, ≤ 15 words.
-  Look at the image to put each mark beside the right line; never mark printed text.
-  The marks circle ("4/10") is added automatically.
+- `intro` / `conclusion` — `{"theirs": "…", "better": "…"}`: `theirs` = ONE line on what the
+  student's introduction / conclusion did (none written → say so); `better` = a model 2–3 line
+  introduction / conclusion for THIS question, in the student's language. Both are required
+  for every attempted question you draft (`check` flags a drafted question without them).
+- `missed` (optional) — main points missing from the answer; `add` (optional) — additions for
+  the WHOLE answer that have no place on the page. Never repeat a caret's text in `add`.
+- `lang` — `"kn"` or `"en"`, the language the student answered in.
+
+- `pen` — marks on the student's own pages, like an examiner marking by hand. **Every mark sits
+  ON the answer — no comments in a side margin** (owner's layout, 15 Dec 2026). Positions are
+  fractions 0–1 of the page image: `x` from the left edge, `y` from the top edge; a box is
+  `x`..`x2`, `y`..`y2` round the words. Look at the image to place each one; never mark printed text.
+  - `{"page":6,"kind":"strong","x":0.10,"x2":0.90,"y":0.30,"y2":0.36,"text":"Karnataka data links both parts"}`
+    — **exactly one per attempted answer**: THE point that created the best impression
+    (green highlight + ★, the why ≤ 12 words). Only if nothing impresses, leave it out and say so
+    in the note. More than one is flagged by `check`.
+  - `{"page":6,"kind":"circle","x":0.30,"x2":0.62,"y":0.40,"y2":0.44,"text":"Lingayat movement, not Bhakti"}`
+    — a red ring round WRONG words, the correct fact as text (≤ 12 words). `x`/`x2` left out =
+    the whole line at `y`.
+  - `{"page":6,"kind":"caret","x":0.71,"y":0.52,"text":"Article 371J"}` — `^` where a missing
+    point belongs (`y` = bottom of that line; `x` left out = end of the line), text = what to add (≤ 12 words).
+  - `{"page":6,"kind":"tick","y":0.42}` beside a good point (1–4 per answer).
+  - Do not use the old kinds (`cross`, `query`, `note`, `bracket`, `end`) in new drafts; old drafts
+    that have them still render (cross → ring round the line, note / end → caret text, query → ?).
+  The marks circle ("4/10") is added automatically. The circle / caret texts are on the page, so
+  do not repeat them in the note.
 
 Overall `remark` (2–4 sentences): main strength, the one or two things that would
 raise the score most next time. `total` — leave `null` (the sum is used) unless the
@@ -249,8 +266,16 @@ teacher asks for a different total.
 {
   "questions": [
     {"label": "Q1", "max": 10, "pages": [1, 2], "mark": 4.5,
-     "tags": ["Give examples / case studies"], "note": "…",
-     "checks": {"demand": "met", "examples": false, "balance": "ok"}, "status": "drafted"}
+     "tags": ["Give examples / case studies"], "note": "…", "lang": "en",
+     "checks": {"demand": "met", "examples": false, "balance": "ok"},
+     "intro": {"theirs": "Began with a date, no framing.", "better": "…2–3 lines…"},
+     "conclusion": {"theirs": "One line, no way forward.", "better": "…2–3 lines…"},
+     "missed": ["…"], "add": [],
+     "pen": [{"page": 1, "kind": "strong", "x": 0.1, "x2": 0.9, "y": 0.30, "y2": 0.35, "text": "…"},
+             {"page": 1, "kind": "circle", "x": 0.4, "x2": 0.6, "y": 0.42, "y2": 0.46, "text": "…"},
+             {"page": 2, "kind": "caret", "x": 0.7, "y": 0.55, "text": "…"},
+             {"page": 2, "kind": "tick", "y": 0.20}],
+     "status": "drafted"}
   ],
   "remark": "…",
   "total": null
