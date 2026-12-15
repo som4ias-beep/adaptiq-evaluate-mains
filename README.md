@@ -151,6 +151,15 @@ then click; ◯ and ★ take two clicks for the corners) and Introduction / Conc
 note. Older drafts with crosses, margin notes and end comments still print: a cross becomes a ring
 round the line, notes and end comments become ^ texts.
 
+**More examiner marks (new in 1.6.6):** underline (good words), wavy line ("vague", "how?"), strike-through
+with the correct word above, a "[" bracket for a passage that was not asked, "?" with a doubt ("source?"),
+short notes at the spot ("Eg?", "no conclusion") and arrows that link two points — 8–12 marks on a 10-mark
+answer, 12–18 on a 15 / 20-mark answer (at most 30). The marking screen has a tool for each.
+Every mark — ticks and underlines too — carries a short reason (2–12 words) written at the mark, so the
+student knows why it is there; the marking screen asks for it and `check` flags a Claude mark without one.
+Marks follow the answer's quality strictly (the AdaptIQ AI's rule), and each question's feedback opens with
+**Why this mark** — one line on how the mark was reached (`markWhy`, editable on the marking screen).
+
 ## Updates
 
 Updates arrive automatically. To get one at once, type `/plugin marketplace update adaptiq`.

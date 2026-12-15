@@ -123,7 +123,7 @@ admin uploaded one, `pageImages` (p001.jpg …), and the `draft` path.
   Read the entry before you mark that question, and use it like this:
   - **Facts**: a student's fact that contradicts `facts` is wrong — circle it (`pen` circle,
     with the correct fact as its text). A fact the key does not list is not wrong for that
-    reason; judge it yourself, and if you are not sure, do not circle it — say so in the note.
+    reason; judge it yourself, and if you are not sure, do not circle it — use a `query` mark ("source?").
   - **Coverage**: missing `mustHave` points lower the mark the most; `goodToHave` points and
     Karnataka examples lift an answer toward the higher band.
   - A relevant, correct point that is **not** in the key still earns credit. The key is a guide,
@@ -155,6 +155,8 @@ examine, critically analyse, comment, explain …) and its marks:
 | Content: correct facts, relevant dimensions (social, economic, political, legal, ethical, Karnataka-specific where relevant) | about 30% |
 | Support: examples, data, Articles / Acts / committees / schemes / reports, case studies | about 15% |
 | Structure: introduction, body with sub-headings or points, conclusion / way forward; diagram where it helps; word limit | about 15% |
+
+**MARK STRICTLY ON QUALITY (owner, 15 Dec 2026):** the mark is earned only by what is written, relevant and correct. Count how many of the question's must-have points the answer really covers (from the marking key when there is one) and let that coverage set the mark; a point merely named without explanation earns part credit only. When torn between two marks, give the lower. Never add marks for length, neat handwriting, effort, or for writing a lot that is not asked. A wrong core fact, a missed part of the question, no example or data, or a one-sided answer must each cost marks. Two answers of different quality never get the same mark.
 
 Calibration — be realistic, like a real Mains examiner:
 - Typical answers earn **30–45%** of the maximum; good answers **45–55%**; outstanding
@@ -222,6 +224,9 @@ question, its mark is the teacher's decision, even above a cap.
 
 Per question write:
 - `mark` — number (half marks allowed)
+- `markWhy` — ONE line on how the mark was reached, in the student's language (e.g. "3 of 5 key
+  points; no data; no conclusion"). Shown to the student under the question's header; `check` flags a
+  drafted, attempted question without it.
 - `tags` — 1–4 points from `feedbackPoints`, copied exactly
 - `note` — 1–3 specific sentences: what was good, what was missing (name the missing
   dimension / example / Article). Not generic praise.
@@ -248,9 +253,22 @@ Per question write:
     the whole line at `y`.
   - `{"page":6,"kind":"caret","x":0.71,"y":0.52,"text":"Article 371J"}` — `^` where a missing
     point belongs (`y` = bottom of that line; `x` left out = end of the line), text = what to add (≤ 12 words).
-  - `{"page":6,"kind":"tick","y":0.42}` beside a good point (1–4 per answer).
-  - Do not use the old kinds (`cross`, `query`, `note`, `bracket`, `end`) in new drafts; old drafts
-    that have them still render (cross → ring round the line, note / end → caret text, query → ?).
+  - `{"page":6,"kind":"tick","y":0.42,"text":"good: names Article 262"}` beside a good point (1–4 per answer).
+  - More examiner marks (all red; notes ≤ 6 words):
+    - `{"kind":"underline","x":0.2,"x2":0.6,"y":0.40,"y2":0.43,"text":"key term"}` — under good words / key terms.
+    - `{"kind":"wavy","x":…,"x2":…,"y":…,"y2":…,"text":"vague"}` — under vague / unsupported words ("how?", "give data").
+    - `{"kind":"strike","x":…,"x2":…,"y":…,"y2":…,"text":"1956"}` — through a wrong word or figure; text = the correct one.
+    - `{"kind":"bracket","y":0.60,"y2":0.75,"text":"not asked"}` — a "[" at the left of an irrelevant / padded passage.
+    - `{"kind":"query","x":0.7,"y":0.50,"text":"source?"}` — a "?" with the doubt ("which year?").
+    - `{"kind":"note","x":0.6,"y":0.90,"text":"no conclusion"}` — a short note at the spot ("Eg?", "Data?",
+      "Art.?", "intro too generic", "add way forward", "good intro").
+    - `{"kind":"arrow","x":0.3,"y":0.40,"x2":0.5,"y2":0.60,"text":"link these"}` — joins two related points.
+  - **Every mark says WHY it is there**: `text` of 2–12 words, never empty — ticks and underlines
+    too — so the student understands each mark. `check` flags a drafted question with a mark without text.
+  - **How many:** Mark like a real examiner with a red pen: read the answer line by line and mark as much as you can — AT LEAST 6 marks on EVERY attempted answer, however short (owner, 15 Dec 2026); aim for 10–15 on a 10-mark answer and 15–25 on a 15- or 20-mark answer (up to 30); every wrong fact, vague line, missing point, unsupported claim and good point gets its own mark; always one note on the introduction and one on the conclusion. Spread them over every page of the answer. `check` flags a drafted,
+    attempted question with fewer than 6 marks.
+  - Do not use the old kinds (`cross`, `end`) in new drafts; old drafts still render (cross → ring
+    round the line, end → note, comment → caret, unclear → query).
   The marks circle ("4/10") is added automatically. The circle / caret texts are on the page, so
   do not repeat them in the note.
 
@@ -265,7 +283,7 @@ teacher asks for a different total.
 ```json
 {
   "questions": [
-    {"label": "Q1", "max": 10, "pages": [1, 2], "mark": 4.5,
+    {"label": "Q1", "max": 10, "pages": [1, 2], "mark": 4.5, "markWhy": "3 of 5 key points; no data; weak conclusion",
      "tags": ["Give examples / case studies"], "note": "…", "lang": "en",
      "checks": {"demand": "met", "examples": false, "balance": "ok"},
      "intro": {"theirs": "Began with a date, no framing.", "better": "…2–3 lines…"},

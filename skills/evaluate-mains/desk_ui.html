@@ -409,13 +409,25 @@ const Copy={
     this.marksBtn.className='sm'+(this.showMarks?' primary':'');
     const T=this.toolsEl;T.textContent='';
     const tb=(k,l,tip)=>el('button',{class:'sm'+(this.tool===k?' primary':''),title:tip,onclick:()=>{this.tool=this.tool===k?null:k;this.corner=null;if(this.tool)this.showMarks=true;this.paintTools();this.paintPage();}},l);
-    T.append(el('span',{class:'sub'},'Pen:'),tb('tick','✓','Click beside a good point'),
+    T.append(el('span',{class:'sub'},'Pen:'),tb('tick','✓','Type why it is good, then click beside the point'),
       tb('circle','◯ Wrong','Type the correct fact, then click two corners round the wrong words'),
       tb('caret','^ Add','Type what to add, then click where it belongs'),
-      tb('strong','★ Strong','Type why it impresses, then click two corners round the ONE best point (one per question)'));
-    const ph={circle:'correct fact (≤ 12 words)',caret:'what to add (≤ 12 words)',strong:'why it impresses (≤ 12 words)'}[this.tool];
+      tb('strong','★ Strong','Type why it impresses, then click two corners round the ONE best point (one per question)'),
+      tb('underline','U̲ Good','Type why ("key term"), then click two corners of the words'),
+      tb('wavy','〰 Vague','Type the note ("vague", "how?"), then click two corners of the words'),
+      tb('strike','S̶ Strike','Type the correct word / figure, then click two corners of the wrong one'),
+      tb('bracket','[ Not asked','Type the note ("not asked"), then click the top and the bottom of the passage'),
+      tb('query','? Doubt','Type the doubt ("source?"), then click the spot'),
+      tb('note','✎ Note','Type the note ("Eg?", "no conclusion"), then click where it goes'),
+      tb('arrow','→ Link','Type the note ("link these"), then click the start and the end'));
+    const ph={circle:'correct fact (≤ 12 words)',caret:'what to add (≤ 12 words)',strong:'why it impresses (≤ 12 words)',
+      tick:'why it is good',underline:'why, e.g. key term',wavy:'note, e.g. vague',strike:'the correct word / figure',bracket:'note, e.g. not asked',
+      query:'doubt, e.g. source?',note:'short note',arrow:'note, e.g. link these'}[this.tool];
     if(ph)T.append(el('input',{placeholder:ph,value:this.noteText,style:'width:200px;padding:3px 6px',oninput:e=>this.noteText=e.target.value}));
-    if(this.tool)T.append(el('span',{class:'sub'},'→ '+(this.corner?'now click the opposite corner':(this.tool==='circle'||this.tool==='strong'?'click the first corner':'click on the page'))+' ('+(this.openQ||'open a question first')+')'));
+    const two={circle:['first corner','opposite corner'],strong:['first corner','opposite corner'],underline:['first corner','opposite corner'],
+      wavy:['first corner','opposite corner'],strike:['first corner','opposite corner'],bracket:['top of the passage','bottom of the passage'],
+      arrow:['start of the arrow','end of the arrow']}[this.tool];
+    if(this.tool)T.append(el('span',{class:'sub'},'→ click '+(two?(this.corner?two[1]:two[0]):'on the page')+' ('+(this.openQ||'open a question first')+')'));
   },
   penClick(e){
     if(!this.tool)return;
@@ -424,28 +436,33 @@ const Copy={
     if(!q){toast('Open the question the mark belongs to first.');return;}
     const r=this.imgEl.getBoundingClientRect();
     const x=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)), y=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
-    const t=this.tool, txt=this.noteText.trim();
-    if((t==='caret'||t==='circle'||t==='strong')&&!txt){toast('Type the text first.');return;}
+    const t=this.tool, txt=this.noteText.trim(), f=v=>+v.toFixed(3);
+    if(!txt){toast('Type why this mark is there first (2–12 words).');return;}
     let m;
-    if(t==='circle'||t==='strong'){
+    if(['circle','strong','underline','wavy','strike','bracket','arrow'].includes(t)){
       if(!this.corner||this.corner.page!==this.pageN){this.corner={page:this.pageN,x,y};this.paintTools();return;}
       const c=this.corner;this.corner=null;
-      m={page:this.pageN,kind:t,x:+Math.min(c.x,x).toFixed(3),x2:+Math.max(c.x,x).toFixed(3),
-         y:+Math.min(c.y,y).toFixed(3),y2:+Math.max(c.y,y,Math.min(c.y,y)+0.01).toFixed(3),text:txt};
+      if(t==='arrow')m={page:this.pageN,kind:t,x:f(c.x),y:f(c.y),x2:f(x),y2:f(y)};
+      else if(t==='bracket')m={page:this.pageN,kind:t,x:f(Math.min(c.x,x)),y:f(Math.min(c.y,y)),y2:f(Math.max(c.y,y,Math.min(c.y,y)+0.03))};
+      else m={page:this.pageN,kind:t,x:f(Math.min(c.x,x)),x2:f(Math.max(c.x,x)),
+         y:f(Math.min(c.y,y)),y2:f(Math.max(c.y,y,Math.min(c.y,y)+0.01))};
+      if(txt)m.text=txt;
       if(t==='strong'&&(q.pen||[]).some(p=>p.kind==='strong')){
         if(!confirm('This question already has a strong point. Replace it?')){this.paintTools();return;}
         q.pen=q.pen.filter(p=>p.kind!=='strong');}
     }else{
-      m={page:this.pageN,kind:t,y:+y.toFixed(3),x:+x.toFixed(3)};
-      if(t==='caret')m.text=txt;
+      m={page:this.pageN,kind:t,y:f(y),x:f(x)};
+      m.text=txt;
     }
-    q.pen=q.pen||[];q.pen.push(m);
-    if(t!=='tick')this.noteText='';
+    q.pen=q.pen||[];
+    if(q.pen.length>=30){toast('At most 30 marks per question.');return;}
+    q.pen.push(m);
+    this.noteText='';
     if(!(q.pages||[]).includes(this.pageN)){q.pages=[...(q.pages||[]),this.pageN].sort((a,b)=>a-b);}
     this.paintTools();
     this.changed(true);
   },
-  penLabel(m){return {tick:'✓',circle:'◯ wrong',caret:'^ add',strong:'★ strong',cross:'✗ (old)',query:'? (old)',note:'note (old)',bracket:'bracket',end:'end comment (old)'}[m.kind]||m.kind;},
+  penLabel(m){return {tick:'✓',circle:'◯ wrong',caret:'^ add',strong:'★ strong',underline:'underline',wavy:'〰 wavy',strike:'strike',bracket:'[ bracket',query:'? doubt',note:'✎ note',arrow:'→ arrow',cross:'✗ (old)',end:'end comment (old)'}[m.kind]||m.kind;},
   // ── side panel
   paintSide(){
     const sp=this.sideEl, scroll=sp.scrollTop;sp.textContent='';
@@ -504,6 +521,8 @@ const Copy={
           this.changed(true);this.paintThumbs();}},(q.pages||[]).includes(this.pageN)?'− page '+this.pageN:'+ page '+this.pageN)),
       el('div',{class:'tags'},points.map(p=>el('span',{class:'tag'+((q.tags||[]).includes(p)?' on':''),onclick:()=>{q.tags=q.tags||[];
         q.tags=q.tags.includes(p)?q.tags.filter(x=>x!==p):[...q.tags,p];this.changed(true);}},p))),
+      el('input',{placeholder:'Why this mark — one line, e.g. 3 of 5 key points; no data; no conclusion',value:q.markWhy||'',
+        style:'width:100%;padding:3px 6px;margin:6px 0 4px',oninput:e=>{q.markWhy=e.target.value;this.changed(false)}}),
       el('textarea',{rows:3,placeholder:'Note for the student: what was good, what was missing',oninput:e=>{q.note=e.target.value;this.changed(false)}},q.note||''),
       ...[['intro','Introduction'],['conclusion','Conclusion']].map(([f,lab])=>el('div',{style:'margin-top:6px'},
         el('div',{class:'sub'},lab+' — what the student did / a better one (shown after the answer)'),

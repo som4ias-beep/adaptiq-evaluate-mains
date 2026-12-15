@@ -952,9 +952,21 @@ def layout_problems(label: str, q: dict) -> list[str]:
         if not isinstance(v, dict) or not str(v.get("better") or "").strip() or not str(v.get("theirs") or "").strip():
             out.append(f'{label}: add "{f}" {{"theirs": one line on what the student\'s {f} did, '
                        f'"better": a model 2-3 line {f} for this question}}.')
+    if not str(q.get("markWhy") or "").strip():
+        out.append(f'{label}: add "markWhy" — one line on how the mark was reached (e.g. "3 of 5 key points; no data").')
     strong = [m for m in q.get("pen") or [] if isinstance(m, dict) and m.get("kind") == "strong"]
     if len(strong) > 1:
         out.append(f"{label}: {len(strong)} strong marks — keep only the ONE point that impressed most.")
+    n_marks = len([m for m in q.get("pen") or [] if isinstance(m, dict)])
+    if n_marks < 6:
+        out.append(f"{label}: only {n_marks} red-pen mark(s) — at least 6 on every attempted answer "
+                   "(aim 10-15 on 10 marks, 15-25 on 15/20 marks, max 30).")
+    bare = [m for m in q.get("pen") or [] if isinstance(m, dict) and m.get("kind") != "cross"
+            and not str(m.get("text") or "").strip()]
+    if bare:
+        kinds = ", ".join(sorted({str(m.get("kind")) for m in bare}))
+        out.append(f"{label}: {len(bare)} mark(s) without a reason ({kinds}) — every mark needs a 2-12 word "
+                   "\"text\" saying why it is there.")
     return out
 
 
@@ -1271,9 +1283,15 @@ def cmd_selftest(a) -> None:
     pr, _ = validate_draft(lay, info)
     assert any('add "intro"' in x for x in pr) and any('add "conclusion"' in x for x in pr) \
         and any("strong marks" in x for x in pr), pr
-    lay["questions"][0].update(intro={"theirs": "a", "better": "b"}, conclusion={"theirs": "c", "better": "d"},
-                               pen=[{"page": 1, "kind": "strong", "y": 0.2}])
+    assert any('add "markWhy"' in x for x in pr), pr
+    lay["questions"][0].update(intro={"theirs": "a", "better": "b"}, conclusion={"theirs": "c", "better": "d"}, markWhy="m",
+                               pen=[{"page": 1, "kind": "strong", "y": 0.2, "text": "why"}])
+    assert any("only 1 red-pen mark" in x for x in validate_draft(lay, info)[0])
+    lay["questions"][0]["pen"] += [{"page": 1, "kind": "tick", "y": 0.3 + i / 20, "text": "good"} for i in range(5)]
     assert not validate_draft(lay, info)[0], validate_draft(lay, info)[0]
+    lay["questions"][0]["pen"].append({"page": 1, "kind": "tick", "y": 0.3})
+    assert any("without a reason" in x for x in validate_draft(lay, info)[0])
+    lay["questions"][0]["pen"].pop()
     lay["questions"][0].update(status="approved", intro=None, pen=[{"kind": "strong"}, {"kind": "strong"}])
     assert not validate_draft(lay, info)[0]     # the teacher's decision is not flagged
     over = json.loads(json.dumps(good))

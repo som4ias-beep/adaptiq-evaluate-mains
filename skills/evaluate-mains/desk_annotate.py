@@ -18,13 +18,25 @@ y from the top edge):
   {"page": 7, "kind": "strong", "x": 0.10, "x2": 0.90, "y": 0.30, "y2": 0.36,
    "text": "Karnataka data links both parts"}   THE point that impressed — at most one per
                                                 question: green highlight + ★ + why (≤ 12 words)
-  {"page": 6, "kind": "tick", "y": 0.42}        small tick beside a good point (x optional)
+  {"page": 6, "kind": "tick", "y": 0.42, "text": "good: names Article 262"}
+                                                small tick beside a good point (x optional)
 
-Old kinds from earlier drafts still render:
-  cross → circle round the whole line at y · note / end / comment → caret text at that spot ·
-  query / unclear → a "?" at (x, y) with its text · bracket → red bracket over a passage.
+Every mark carries "text" — WHY it is there (2–12 words), ticks and underlines included; the
+note is written at the mark. (Old drafts without text still render.)
 
-Every note sits AT its mark (no footnotes): of six spots round the mark, at the normal and a
+More examiner marks (owner, 15 Dec 2026 addendum) — all red:
+  underline  x, x2, y, y2, text?   straight line under the words at y2 (y2 missing → y + 0.025), e.g. "good"
+  wavy       x, x2, y, y2, text    wavy line under the words: "vague", "how?", "give data"
+  strike     x, x2, y, y2, text    line through the middle of the words; text = the correct word / figure, above
+  bracket    y, y2, x?, text       tall "[" at the left of a passage (x default 0.03): "not asked"
+  query      x, y, text            a "?" at the spot + "source?", "which year?"
+  note       x, y, text            just the short handwritten note at the spot: "Eg?", "no conclusion"
+  arrow      x, y, x2, y2, text    arrow from (x, y) to (x2, y2), note near its middle: "link these"
+
+Old kinds from earlier drafts still render: cross → circle round the whole line at y ·
+end → note (x default 0.14) · comment → caret · unclear → query. Up to 30 marks per question.
+
+Every note sits AT its mark (no footnotes): of the spots round the mark, at the normal and a
 slightly smaller pen, it takes the one with the least handwriting under it (read from the scan
 itself); a light white backing only when some writing is under it. The marks circle ("4/10") is added automatically
 at the top-left of each answer's first page.
@@ -41,12 +53,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE / "assets"
-NEW_KINDS = {"tick", "circle", "caret", "strong"}
-OLD_KINDS = {"cross", "query", "note", "bracket", "end"}
-ALIASES = {"comment": "note", "unclear": "query"}   # names used by the other renderers
+NEW_KINDS = {"tick", "circle", "caret", "strong", "underline", "wavy", "strike", "bracket", "query", "note",
+             "arrow"}
+OLD_KINDS = {"cross", "end"}
+ALIASES = {"comment": "caret", "unclear": "query"}   # names used by the other renderers
 KINDS = NEW_KINDS | OLD_KINDS
-TEXT_KINDS = {"circle", "caret", "strong", "query", "note", "bracket", "end"}
+BOX_KINDS = {"circle", "strong", "underline", "wavy", "strike"}   # x..x2 (or the whole line), y..y2
+TEXT_KINDS = KINDS - {"cross"}          # every mark says WHY it is there (owner, 15 Dec)
 NEEDS_TEXT = {"caret", "note", "end"}
+MAX_MARKS = 30                      # per question
 RED = (0.86, 0.08, 0.08)
 RED_HEX = "#dc1414"
 GREEN = (0.18, 0.62, 0.31)          # #2e9e4f
@@ -92,7 +107,7 @@ def clean_pen(marks, n_pages: int) -> list[dict]:
         x = _frac(m.get("x"))
         if x is not None:
             c["x"] = round(x, 3)
-        if kind in ("circle", "strong"):
+        if kind in BOX_KINDS:
             x2 = _frac(m.get("x2"))
             if x is not None and x2 is not None:
                 lo, hi = sorted((x, x2))
@@ -103,10 +118,16 @@ def clean_pen(marks, n_pages: int) -> list[dict]:
             else:
                 c.pop("x", None)       # a box needs both edges; otherwise the whole line
             y2 = _frac(m.get("y2"))
-            c["y2"] = round(min(1.0, y + 0.03) if y2 is None or y2 <= y else min(1.0, y2), 3)
+            dflt = 0.025 if kind == "underline" else 0.03
+            c["y2"] = round(min(1.0, y + dflt) if y2 is None or y2 <= y else min(1.0, y2), 3)
         if kind == "bracket":
             y2 = _frac(m.get("y2"))
             c["y2"] = round(min(1.0, y + 0.12) if y2 is None else min(1.0, max(y + 0.03, y2)), 3)
+        if kind == "arrow":
+            x2, y2 = _frac(m.get("x2")), _frac(m.get("y2"))
+            if x is None or x2 is None or y2 is None or (abs(x2 - x) < 0.01 and abs(y2 - y) < 0.01):
+                continue
+            c["x2"], c["y2"] = round(x2, 3), round(y2, 3)
         if kind in TEXT_KINDS:
             t = " ".join(str(m.get("text") or "").split())
             if not t and kind in NEEDS_TEXT:
@@ -114,7 +135,7 @@ def clean_pen(marks, n_pages: int) -> list[dict]:
             if t:
                 c["text"] = t[:160]
         out.append(c)
-    return out[:40]
+    return out[:MAX_MARKS]
 
 
 def strong_text(pen) -> str:
@@ -281,42 +302,67 @@ def draw_page(img: Path, marks: list[dict], score: tuple | None = None):
     gap = 2.5 * u
     pad = 4 * u                         # the ring sits ~4 px outside the words
 
-    # 1. geometry of every mark
+    # 1. geometry of every mark ("obst" = what no note may cover; "anchor" = what its note sits by)
     items = []
+    lw_ = 1.2 * u                       # pen stroke
     for m in marks:
         k, y = m["kind"], m["y"] * h
-        if k in ("circle", "strong", "cross"):
+        it = {"m": m, "kind": k}
+        if k in BOX_KINDS or k == "cross":
             if k == "cross" or m.get("x") is None:
                 x0, x1 = 0.05 * w, 0.95 * w
             else:
                 x0, x1 = m["x"] * w, m["x2"] * w
             if k == "cross":
                 y0, y1 = y - 0.015 * h, y + 0.015 * h
+                it["kind"] = "circle"
             else:
-                y0, y1 = y, m.get("y2", min(1.0, m["y"] + 0.03)) * h
+                y0, y1 = y, m["y2"] * h
             box = fitz.Rect(x0, y0, x1, y1)
-            items.append({"m": m, "kind": "strong" if k == "strong" else "circle", "box": box,
-                          "obst": fitz.Rect(box.x0 - pad, box.y0 - pad, box.x1 + pad, box.y1 + pad)})
+            if it["kind"] in ("circle", "strong"):
+                ob = fitz.Rect(box.x0 - pad, box.y0 - pad, box.x1 + pad, box.y1 + pad)
+            else:                                       # the words + the line under / through them
+                ob = fitz.Rect(box.x0, box.y0, box.x1, box.y1 + 3 * u)
+            it.update(box=box, obst=[ob], anchor=ob)
         elif k in ("caret", "note", "end"):
-            dx = {"caret": 0.92, "note": 0.92, "end": 0.14}[k]
+            dx = {"caret": 0.92, "note": 0.88, "end": 0.14}[k]
             x = (m.get("x") if m.get("x") is not None else dx) * w
             x = min(max(x, fs), w - fs)
-            box = fitz.Rect(x - fs * 0.5, y - fs * 0.8, x + fs * 0.5, y + 1)
-            items.append({"m": m, "kind": "caret", "box": box, "obst": box, "pt": (x, y)})
+            if k == "caret":
+                box = fitz.Rect(x - fs * 0.5, y - fs * 0.8, x + fs * 0.5, y + 1)
+                it.update(box=box, obst=[box], anchor=box, pt=(x, y))
+            else:                                       # a bare note: written at the spot itself
+                it.update(kind="note", box=fitz.Rect(x, y, x, y), obst=[], anchor=fitz.Rect(x, y - 1, x + 1, y),
+                          pt=(x, y))
         elif k == "query":
             x = (m.get("x") if m.get("x") is not None else 0.88) * w
             box = fitz.Rect(x - s * 0.4, y - s * 0.7, x + s * 0.5, y + s * 0.5)
-            items.append({"m": m, "kind": "query", "box": box, "obst": box, "pt": (x, y)})
+            it.update(box=box, obst=[box], anchor=box, pt=(x, y))
         elif k == "tick":
             x = (m.get("x") if m.get("x") is not None else 0.88) * w
             box = fitz.Rect(x - s * 0.4, y - s * 0.5, x + s * 0.5, y + s * 0.4)
-            items.append({"m": m, "kind": "tick", "box": box, "obst": box, "pt": (x, y)})
+            it.update(box=box, obst=[box], anchor=box, pt=(x, y))
         elif k == "bracket":
-            x = (m.get("x") if m.get("x") is not None else 0.9) * w
-            items.append({"m": m, "kind": "bracket", "box": fitz.Rect(x, y, x + s, m["y2"] * h), "obst": None,
-                          "pt": (x, y)})
+            x = (m.get("x") if m.get("x") is not None else 0.03) * w
+            bw = fs * 0.55
+            box = fitz.Rect(x, y, x + bw, m["y2"] * h)
+            it.update(box=box, obst=[box], anchor=box)
+        elif k == "arrow":
+            x0, y0, x1, y1 = m["x"] * w, y, m["x2"] * w, m["y2"] * h
+            hs = fs * 0.9
+            obs = []
+            for t in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):       # the shaft as a chain of small boxes
+                px, py = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+                obs.append(fitz.Rect(px - hs / 2, py - hs / 2, px + hs / 2, py + hs / 2))
+            mx_, my_ = (x0 + x1) / 2, (y0 + y1) / 2
+            it.update(box=fitz.Rect(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)), obst=obs,
+                      anchor=fitz.Rect(mx_ - hs / 2, my_ - hs / 2, mx_ + hs / 2, my_ + hs / 2),
+                      line=(x0, y0, x1, y1))
+        else:
+            continue
+        items.append(it)
 
-    obstacles = [it["obst"] for it in items if it["obst"] is not None]
+    obstacles = [o for it in items for o in it["obst"]]
     score_rect = None
     if score:
         _, _, sx, sy = score
@@ -331,13 +377,13 @@ def draw_page(img: Path, marks: list[dict], score: tuple | None = None):
     #    backing only when there is writing under it. Crowded by other notes → step down.
     ink = _Ink(img)
     taken: list = list(obstacles)       # every mark (and the marks circle) is registered first
-    order = sorted(range(len(items)), key=lambda i: {"strong": 0, "circle": 1, "caret": 2, "query": 3}.get(
-        items[i]["kind"], 9))
+    order = sorted(range(len(items)), key=lambda i: {"strong": 0, "circle": 1, "strike": 2, "caret": 3}.get(
+        items[i]["kind"], 5))
     inside = lambda r: r.x0 >= 1 and r.y0 >= 1 and r.x1 <= w - 1 and r.y1 <= h - 1
     for i in order:
         it = items[i]
         txt = it["m"].get("text")
-        if not txt or it["kind"] not in ("strong", "circle", "caret", "query"):
+        if not txt:
             continue
         green = it["kind"] == "strong"
         text = ("+ " + txt) if it["kind"] == "caret" else txt
@@ -350,14 +396,19 @@ def draw_page(img: Path, marks: list[dict], score: tuple | None = None):
                 lab = mk(size, min(w - 12, max(lab.w / 2 + 14 * u, 120 * u)))
             return lab
 
-        anchor = it["obst"]
+        anchor = it["anchor"]
         mid = (anchor.y0 + anchor.y1) / 2
         tries = []
         for size in (fs, fs - 1.5 * u):
             lab = sized(size)
             lw, lh = lab.w, lab.h
             cl = lambda x: min(max(2.0, x), w - lw - 2)
-            cands = [
+            cands = []
+            if it["kind"] == "note":                       # a bare note: first try the spot itself
+                cands.append((cl(anchor.x0 - lw / 2), mid - lh / 2))
+            elif it["kind"] == "strike":                   # the correct word goes above the struck one
+                cands.append((cl(anchor.x0), anchor.y0 - lh - u))
+            cands += [
                 (anchor.x1 + 4 * u, mid - lh / 2),         # after the marked words, same line
                 (cl(anchor.x0), anchor.y0 - lh - u),       # in the gap above
                 (cl(anchor.x0), anchor.y1 + u),            # in the gap below
@@ -398,10 +449,24 @@ def draw_page(img: Path, marks: list[dict], score: tuple | None = None):
             page.draw_rect(box, color=None, fill=GREEN, fill_opacity=0.3)
             _star(page, max(fs * 0.6, box.x0 - fs * 0.75), (box.y0 + box.y1) / 2, fs * 0.55)
         elif k == "circle":
-            page.draw_oval(it["obst"], color=RED, width=1.2 * u)
+            page.draw_oval(it["obst"][0], color=RED, width=lw_)
+        elif k == "underline":
+            page.draw_line((box.x0, box.y1), (box.x1, box.y1), color=RED, width=lw_, lineCap=1)
+        elif k == "wavy":
+            amp, step = 1.6 * u, 4.5 * u
+            pts, xx, up = [], box.x0, True
+            while xx <= box.x1:
+                pts.append((xx, box.y1 + (-amp if up else amp)))
+                xx += step
+                up = not up
+            if len(pts) >= 2:
+                page.draw_polyline(pts, color=RED, width=lw_ * 0.9, lineJoin=1, lineCap=1)
+        elif k == "strike":
+            ym = (box.y0 + box.y1) / 2
+            page.draw_line((box.x0, ym), (box.x1, ym), color=RED, width=lw_ * 1.2, lineCap=1)
         elif k == "caret":
             x, y = it["pt"]
-            _caret(page, x, y, fs * 1.1, 1.2 * u)
+            _caret(page, x, y, fs * 1.1, lw_)
         elif k == "query":
             x, y = it["pt"]
             if hand:
@@ -412,23 +477,18 @@ def draw_page(img: Path, marks: list[dict], score: tuple | None = None):
         elif k == "tick":
             x, y = it["pt"]
             _tick(page, x, y, s * 0.8)
-        elif k == "bracket":
-            x, y = it["pt"]
-            y2 = box.y1
-            bw = s * 0.35
-            page.draw_bezier((x, y), (x + bw, y), (x, (y + y2) / 2 - bw), (x + bw, (y + y2) / 2),
-                             color=RED, width=s * 0.1)
-            page.draw_bezier((x + bw, (y + y2) / 2), (x, (y + y2) / 2 + bw), (x + bw, y2), (x, y2),
-                             color=RED, width=s * 0.1)
-            if m.get("text"):
-                # written downwards beside the bracket, on the answer itself (an irrelevant passage)
-                tw = fitz.get_text_length(m["text"], fontsize=s * 0.7)
-                px, py = min(x + bw + s * 0.55, w - 4), (y + y2) / 2 + tw / 2
-                if hand:
-                    page.insert_text((px, py), m["text"], fontsize=s * 0.7, color=RED, rotate=90,
-                                     fontfile=hand, fontname="hand")
-                else:
-                    page.insert_text((px, py), m["text"], fontsize=s * 0.55, color=RED, rotate=90)
+        elif k == "bracket":                           # a tall "[" at the left of the passage
+            page.draw_polyline([(box.x1, box.y0), (box.x0, box.y0), (box.x0, box.y1), (box.x1, box.y1)],
+                               color=RED, width=lw_ * 1.2, lineJoin=1, lineCap=1)
+        elif k == "arrow":
+            import math
+            x0, y0, x1, y1 = it["line"]
+            page.draw_line((x0, y0), (x1, y1), color=RED, width=lw_, lineCap=1)
+            a = math.atan2(y1 - y0, x1 - x0)
+            hl = fs * 0.8
+            for da in (2.6, -2.6):
+                page.draw_line((x1, y1), (x1 + hl * math.cos(a + da), y1 + hl * math.sin(a + da)),
+                               color=RED, width=lw_, lineCap=1)
 
     # 5. the notes, at their marks
     for it in items:

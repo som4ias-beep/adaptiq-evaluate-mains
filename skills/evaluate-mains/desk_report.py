@@ -83,12 +83,13 @@ LABELS = {
     "en": {"not_marked": "Not marked", "very_good": "Very good", "good": "Good", "avg": "Average",
            "weak": "Needs work", "not_att": "not attempted", "impressed": "What impressed:",
            "note": "Note:", "improve": "Points to improve:", "missed": "Missed:", "add": "Add to score more:",
-           "intro": "Introduction", "concl": "Conclusion", "yours": "Yours:", "better": "Better:"},
+           "intro": "Introduction", "concl": "Conclusion", "yours": "Yours:", "better": "Better:",
+           "why": "Why this mark:"},
     "kn": {"not_marked": "ಅಂಕ ನೀಡಿಲ್ಲ", "very_good": "ಬಹಳ ಉತ್ತಮ", "good": "ಉತ್ತಮ", "avg": "ಸಾಧಾರಣ",
            "weak": "ಸುಧಾರಣೆ ಬೇಕು", "not_att": "ಉತ್ತರಿಸಿಲ್ಲ", "impressed": "ಮೆಚ್ಚುಗೆ ಪಡೆದ ಅಂಶ:",
            "note": "ಟಿಪ್ಪಣಿ:", "improve": "ಸುಧಾರಿಸಬೇಕಾದ ಅಂಶಗಳು:", "missed": "ಬಿಟ್ಟುಹೋದ ಅಂಶಗಳು:",
            "add": "ಹೆಚ್ಚು ಅಂಕ ಪಡೆಯಲು ಸೇರಿಸಿ:", "intro": "ಪೀಠಿಕೆ", "concl": "ಉಪಸಂಹಾರ", "yours": "ನಿಮ್ಮದು:",
-           "better": "ಉತ್ತಮ:"},
+           "better": "ಉತ್ತಮ:", "why": "ಈ ಅಂಕ ಏಕೆ:"},
 }
 
 
@@ -312,6 +313,9 @@ def feedback_block(q: dict) -> str:
     c, _s, lab = _band(q.get("mark"), q.get("max"), lang)
     h = [f"<p class='fbhead' style='background-color:{c}'>{_esc(q['label'])} — {_fmt(q.get('mark'))} / "
          f"{_fmt(q.get('max'))} &nbsp;·&nbsp; {_kn(lab)}</p><div class='fb'>"]
+    why = " ".join(str(q.get("markWhy") or "").split())
+    if why:
+        h.append(f"<p class='fbl'><span class='fbk'>{_kn(_L(lang, 'why'))}</span> {_kn(why)}</p>")
     strong = desk_annotate.strong_text(q.get("pen"))
     if strong:
         h.append(f"<p class='fbgreen'>★ {_kn(_L(lang, 'impressed'))} {_kn(strong)}</p>")

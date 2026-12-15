@@ -116,7 +116,8 @@ def _clean_draft(incoming: dict, current: dict, info: dict) -> dict:
         out_qs.append({**cur, "mark": m, "tags": [str(x) for x in (q.get("tags") or [])][:15],
                        "note": str(q.get("note") or "")[:1000], "status": st, "pages": pages,
                        "pen": desk_annotate.clean_pen(q.get("pen") if "pen" in q else cur.get("pen"), 999),
-                       **{f: _ic(q[f]) if f in q else cur.get(f) for f in ("intro", "conclusion")}})
+                       **{f: _ic(q[f]) if f in q else cur.get(f) for f in ("intro", "conclusion")},
+                       "markWhy": " ".join(str(q.get("markWhy") if "markWhy" in q else cur.get("markWhy") or "").split())[:300]})
     total = incoming.get("total")
     if total in ("", None):
         total = None
@@ -171,9 +172,12 @@ Task details (questions, max marks, feedbackPoints): {td / 'task.json'}
 {page_line}
 Student: {draft.get('studentName') or draft.get('student')}{' (LATE submission — do not change marks for that)' if draft.get('late') else ''}
 
+MARK STRICTLY ON QUALITY (owner, 15 Dec 2026): the mark is earned only by what is written, relevant and correct. Count how many of the question's must-have points the answer really covers (from the marking key when there is one) and let that coverage set the mark; a point merely named without explanation earns part credit only. When torn between two marks, give the lower. Never add marks for length, neat handwriting, effort, or for writing a lot that is not asked. A wrong core fact, a missed part of the question, no example or data, or a one-sided answer must each cost marks. Two answers of different quality never get the same mark.
+
 Draft ONLY these questions: {which}.
 Write your work by editing ONE file: {sd / 'ai_work.json'} (same format as a draft.json). For each of those questions set
-"pages" (page numbers that hold the answer — usually filled already; correct them if wrong), "mark" (whole or half, never above "max"), "tags" (1–4 points copied EXACTLY
+"pages" (page numbers that hold the answer — usually filled already; correct them if wrong), "mark" (whole or half, never above "max"),
+"markWhy" (ONE line on how the mark was reached, in the student's language, e.g. "3 of 5 key points; no data; no conclusion"), "tags" (1–4 points copied EXACTLY
 from feedbackPoints in task.json), "note" (1–3 specific sentences in the language the student wrote in),
 "checks" ({{"demand": "met"|"partly"|"missed", "examples": true|false, "balance": "ok"|"one-sided"}} — the mentors' rules 3–5; the mark must
 respect their caps: demand missed → at most 30% of max, no examples → at most half + 0.5, one-sided where both sides are needed → at most half)
@@ -188,8 +192,18 @@ for a box, x..x2 and y..y2 enclose the words; look at the image to place each on
       a red ring round WRONG words, with the correction written beside them (x/x2 left out = the whole line at y)
   {{"page": N, "kind": "caret", "x": 0.71, "y": 0.52, "text": "what to add, ≤ 12 words"}}
       ^ at the place in the answer where a missing point belongs (y = bottom of that line; x left out = end of the line)
-  {{"page": N, "kind": "tick", "y": 0.42}}  beside a correct, relevant point (1–4 per answer)
-Do not use the old kinds (cross, query, note, bracket, end). Only use the pages of that answer; do not mark printed text.
+  {{"page": N, "kind": "tick", "y": 0.42, "text": "good: names Article 262"}}  beside a correct, relevant point (1–4 per answer)
+  More examiner marks (all red; notes at most 6 words):
+  {{"page": N, "kind": "underline", "x": 0.2, "x2": 0.6, "y": 0.40, "y2": 0.43, "text": "key term"}}  under good words / key terms
+  {{"page": N, "kind": "wavy", "x": 0.2, "x2": 0.6, "y": 0.40, "y2": 0.43, "text": "vague"}}  under vague / unsupported words ("how?", "give data")
+  {{"page": N, "kind": "strike", "x": 0.3, "x2": 0.4, "y": 0.40, "y2": 0.43, "text": "1956"}}  through a wrong word / figure; text = the correct one
+  {{"page": N, "kind": "bracket", "y": 0.60, "y2": 0.75, "text": "not asked"}}  a "[" at the left of an irrelevant / padded passage
+  {{"page": N, "kind": "query", "x": 0.7, "y": 0.50, "text": "source?"}}  a "?" with the doubt ("which year?")
+  {{"page": N, "kind": "note", "x": 0.6, "y": 0.90, "text": "no conclusion"}}  a short note at the spot ("Eg?", "Data?", "Art.?", "good intro", "add way forward")
+  {{"page": N, "kind": "arrow", "x": 0.3, "y": 0.40, "x2": 0.5, "y2": 0.60, "text": "link these"}}  joins two points that belong together
+EVERY mark carries "text": WHY it is there, 2–12 words, never empty — ticks and underlines too — so the student understands it.
+Mark like a real examiner with a red pen: read the answer line by line and mark as much as you can — AT LEAST 6 marks on EVERY attempted answer, however short (owner, 15 Dec 2026); aim for 10–15 on a 10-mark answer and 15–25 on a 15- or 20-mark answer (up to 30); every wrong fact, vague line, missing point, unsupported claim and good point gets its own mark; always one note on the introduction and one on the conclusion.
+Spread them over every page of the answer. Do not use the old kinds (cross, end). Only use the pages of that answer; do not mark printed text.
 The marks circle is added automatically.
 Per attempted question also write:
   "intro": {{"theirs": "one line on what the student's introduction did", "better": "a model 2–3 line introduction for THIS question"}}
@@ -237,6 +251,7 @@ def _merge_ai(c: str, t: str, s: str, labels: list[str], whole: bool) -> list[st
                 "status": "unattempted" if n.get("status") == "unattempted" else "drafted",
                 **({"checks": n["checks"]} if isinstance(n.get("checks"), dict) else {}),
                 "intro": _ic(n.get("intro")), "conclusion": _ic(n.get("conclusion")),
+                "markWhy": " ".join(str(n.get("markWhy") or "").split())[:300],
                 "missed": _strs(n.get("missed")), "add": _strs(n.get("add")),
                 **({"lang": n["lang"]} if n.get("lang") in ("en", "kn") else {}),
                 "ai": True,
