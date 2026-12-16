@@ -204,7 +204,39 @@ uses the same rules and the same caps, so teacher drafts and AI copies agree.
    headings that follow the question's parts, a table for comparisons, a relevant diagram or
    flowchart, the subject's technical terms.
 9. **KPSC is a little more lenient than UPSC:** a vague but relevant answer still gets 1–2 marks
-   rather than zero, and fine differences between directive words weigh less.
+   rather than zero, and fine differences between directive words weigh less. Technical terms with
+   no plain meaning in brackets help less in KPSC.
+10. **Directive words:** explain / describe = the who-what-when-where-why-how angles (3 adequate,
+    4 good, 6 excellent); elucidate = prove the statement with examples (the examples carry the
+    marks); justify = one side; discuss = two views compulsory, the question's focus dominates;
+    examine = test against a standard, both sides, then a judgement; evaluate = examine plus a
+    rating of how far the aim is achieved, with data; analyse = causes and possibilities with the
+    writer's own view; critically … = more depth, layer by layer; **to what extent** = the student
+    must state their own position on how far (about 3 marks lost if there is none); role / impact /
+    influence = positive and negative; limitations / challenges = negatives only; significance /
+    contribution = positives only.
+11. **Split the marks by the question's parts:** 10 marks ≈ 4 + 4 + introduction / conclusion (or
+    5 + 5); 15 marks ≈ 5 + 5 + 5; in a four-part 10-mark question each missed part costs about 2.5.
+12. **Introduction and conclusion:** the introduction is one short paragraph of about 10–15% of the
+    word limit (2–3 lines for 10 marks, 4–5 for 15, 6–7 for 20), never points or half a page; from
+    it alone a reader should be able to guess the question. Good openings: own-words definition,
+    latest development, data / fact, background, present-day relevance, international comparison.
+    Weak: generic pre-prepared opening, repeating the question, clichés, ideas the body never
+    develops. The conclusion is about 10% of the word limit: way forward as an officer, optimistic,
+    balanced verdict, constitutional values, or the student's own stand for a question ending in
+    "?". Weak: "these are the differences …", one line, a negative ending, a bare list of schemes.
+13. **Other answer models — credit the right one:** scheme = discussion → implementation →
+    effectiveness; growth = two points in time, trend / evolution = several, status = today;
+    compare and contrast = similarities together, differences separately, ideally a table; concept
+    or constitutional body = definition / composition → working / functions → challenges / role,
+    with Articles, amendments, judgments; industry location = land, labour, capital,
+    entrepreneurship, energy, water, transport, geography, policy, market (with a map); a
+    personality or broad issue = several dimensions, not many points of one kind.
+14. **Depth and support:** argument → counter-argument (at least one level); specific data with its
+    official source (Economic Survey, NFHS, PLFS, PIB …) instead of general statements; real
+    committees, judgments and Articles; a Karnataka link wherever the question allows, balancing an
+    international example with a Karnataka one; in science, how the technology works before its
+    uses. Dense merged lines beat long lists of thin points.
 
 For every question you draft, record the three checks behind rules 3–5 in `checks`, and make
 sure your mark respects the caps (`check` refuses a drafted mark above the cap):
